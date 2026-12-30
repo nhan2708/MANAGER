@@ -1,0 +1,1428 @@
+<!doctype html>
+<html lang="vi" class="dark" style="color-scheme:dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sổ điểm UIT</title>
+<meta name="description" content="Lập lộ trình học 4 năm và tính GPA hệ 10 cho sinh viên UIT. Kéo thả môn từ kho vào 8 học kỳ, dán danh sách môn hàng loạt, nhập điểm QT, TH, GK, CK và giả lập điểm.">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script>tailwind.config={darkMode:'class'}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/prop-types@15.8.1/prop-types.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/recharts@2.12.7/umd/Recharts.js"></script>
+<script>window.react=window.React</script>
+<script src="https://cdn.jsdelivr.net/npm/lucide-react@0.383.0/dist/umd/lucide-react.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.26.4/babel.min.js"></script>
+<style>
+:root{padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+body{font-family:'Be Vietnam Pro',system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+.tabular-nums{font-variant-numeric:tabular-nums}
+.i{width:100%;border:1px solid #e4e4e7;border-radius:8px;padding:7px 10px;background:#fff;color:#18181b;outline:none;font-size:13.5px;transition:border-color .15s,box-shadow .15s}
+.dark .i{background:rgba(9,9,11,0.65);border-color:#27272a;color:#e4e4e7}
+.i:focus,.dark .i:focus{border-color:#6366f1;box-shadow:0 0 0 2px rgba(99,102,241,0.18)}
+.i::placeholder{color:#71717a}
+.dark option{background:#18181b;color:#e4e4e7}
+input[type=checkbox]{accent-color:#6366f1;cursor:pointer}
+.b{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #e4e4e7;border-radius:8px;padding:6px 11px;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;background:transparent;transition:background-color .15s,border-color .15s,color .15s,opacity .15s}
+.dark .b{border-color:#27272a;color:#e4e4e7}
+.b:hover:not(:disabled){border-color:#6366f1;background:rgba(99,102,241,0.08)}
+.b:focus-visible{outline:2px solid #6366f1;outline-offset:1px}
+.b:disabled{opacity:.45;cursor:not-allowed}
+.p,.dark .p{background:#4f46e5;border-color:#4f46e5;color:#eef2ff}
+.p:hover:not(:disabled),.dark .p:hover:not(:disabled){background:#4338ca;border-color:#4338ca}
+.d,.dark .d{background:rgba(244,63,94,0.14);border-color:rgba(244,63,94,0.35);color:#fb7185}
+.d:hover:not(:disabled),.dark .d:hover:not(:disabled){background:rgba(244,63,94,0.22);border-color:rgba(244,63,94,0.55)}
+.card{background:#fff;border:1px solid #e4e4e7;border-radius:12px}
+.dark .card{background:#111114;border-color:#27272a}
+.m{color:#71717a}
+.dark .m{color:#a1a1aa}
+/* Custom subtle scrollbars */
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#d4d4d8;border-radius:9999px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:#a1a1aa;background-clip:content-box}
+.dark ::-webkit-scrollbar-thumb{background:#27272a;background-clip:content-box}
+.dark ::-webkit-scrollbar-thumb:hover{background:#3f3f46;background-clip:content-box}
+/* Drag visual */
+.dragging{opacity:.45}
+</style>
+</head>
+<body class="bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-[#E4E4E7] min-h-screen">
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const {useState,useEffect,useRef,useMemo}=React;
+const {ResponsiveContainer,ComposedChart,Bar,Line,XAxis,YAxis,Tooltip,Legend,CartesianGrid,ReferenceLine}=Recharts;
+const {Moon,Sun,Settings,Download,Upload,Plus,Pencil,Trash2,ChevronDown,ChevronUp,AlertTriangle,Search,X,GripVertical,LayoutGrid,List,FileText,RotateCcw,Check}=LucideReact;
+
+const KEY='uit-so-diem-v3';
+const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3);
+const toNum=x=>{if(x===null||x===undefined||x==='')return null;const n=Number(String(x).replace(',','.'));return Number.isFinite(n)?n:null};
+const r1=x=>{const n=Number(x);return Number.isFinite(n)?Math.round((n+1e-9)*10)/10:null};
+
+const BLOCKS=['Đại cương','Cơ sở ngành','Chuyên ngành','Tự chọn'];
+const STATUS={done:'Đã có điểm',study:'Đang học',plan:'Chưa học (Dự kiến)',retake:'Học lại / Cải thiện'};
+const reqOf=c=>c&&((c.req==='bb'||c.req==='tc')?c.req:(c.block==='Tự chọn'?'tc':'bb'));
+const statusPill=(c,wf,cfg)=>{
+ const v=eff(c,wf);
+ const isSim=wf&&c.status!=='done'&&c.score==null&&c.wi!=null;
+ if(v!=null){
+  if(v<cfg.pass)return{label:isSim?'Dự kiến rớt':'Rớt môn',cls:isSim?'bg-rose-600/85 text-white ring-1 ring-dashed ring-rose-300':'bg-rose-600 text-white'};
+  return{label:isSim?'Dự kiến đạt':(c.status==='retake'?'Đã cải thiện':'Đã đạt'),cls:isSim?'bg-emerald-600/80 text-white ring-1 ring-amber-400/70':'bg-emerald-600 text-white'};
+ }
+ if(c.status==='study')return{label:'Đang học',cls:'bg-sky-600 text-white'};
+ if(c.status==='retake')return{label:'Học lại',cls:'bg-amber-600 text-white'};
+ return{label:'Chưa học',cls:'bg-slate-700 text-white'};
+};
+const scoreTone=(v,cfg)=>{
+ if(v==null)return'text-zinc-500 dark:text-zinc-400';
+ if(v<cfg.pass)return'text-rose-600 dark:text-rose-400';
+ if(v>=8)return'text-emerald-600 dark:text-emerald-400';
+ if(v>=7)return'text-sky-600 dark:text-sky-400';
+ return'text-amber-600 dark:text-amber-400';
+};
+const STATUS_STYLE={
+ done:'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20',
+ study:'bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/20',
+ plan:'bg-zinc-500/10 text-zinc-600 dark:text-zinc-400 border-zinc-500/20',
+ retake:'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25'
+};
+const CFG={
+ total:130,target:8,pass:5,rank:[9,8,7,5],
+ table:[[9,'A+',4],[8,'A',3.5],[7,'B+',3],[6,'B',2.5],[5,'C',2],[4,'D+',1.5],[3,'D',1],[0,'F',0]]
+};
+const cloneCfg=c=>({total:c.total,target:c.target,pass:c.pass,rank:[...c.rank],table:c.table.map(t=>[...t])});
+const blank=()=>[11,12,21,22,31,32,41,42].map(o=>({id:'h'+o,ord:o,courses:[]}));
+const codeOf=c=>(c.code||'').trim().toUpperCase()||c.id;
+
+const DEFAULT_COURSES=[
+ {"code":"IE005","name":"Giới thiệu ngành Công nghệ Thông tin","tc":1,"block":"Cơ sở ngành","req":"bb","noGpa":false,"status":"study"},
+ {"code":"IE101","name":"Cơ sở hạ tầng công nghệ thông tin","tc":3,"block":"Chuyên ngành","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"IE103","name":"Quản lý thông tin","tc":4,"block":"Chuyên ngành","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"IE104","name":"Internet và công nghệ web","tc":4,"block":"Chuyên ngành","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"IE105","name":"Nhập môn bảo đảm và an ninh thông tin","tc":4,"block":"Chuyên ngành","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"IE106","name":"Thiết kế giao diện người dùng","tc":4,"block":"Chuyên ngành","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"IE108","name":"Phân tích thiết kế phần mềm","tc":4,"block":"Chuyên ngành","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"IT001","name":"Nhập môn lập trình","tc":4,"block":"Cơ sở ngành","req":"bb","noGpa":false,"status":"study"},
+ {"code":"IT002","name":"Lập trình hướng đối tượng","tc":4,"block":"Cơ sở ngành","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"IT003","name":"Cấu trúc dữ liệu và giải thuật","tc":4,"block":"Cơ sở ngành","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"IT004","name":"Cơ sở dữ liệu","tc":4,"block":"Cơ sở ngành","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"IT005","name":"Nhập môn mạng máy tính","tc":4,"block":"Cơ sở ngành","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"IT007","name":"Hệ điều hành","tc":4,"block":"Cơ sở ngành","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"IT012","name":"Tổ chức và cấu trúc máy tính 2","tc":4,"block":"Cơ sở ngành","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"MA003","name":"Đại số tuyến tính","tc":3,"block":"Đại cương","req":"bb","noGpa":false,"status":"study"},
+ {"code":"MA004","name":"Cấu trúc rời rạc","tc":4,"block":"Đại cương","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"MA005","name":"Xác suất thống kê","tc":3,"block":"Đại cương","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"MA006","name":"Giải tích","tc":4,"block":"Đại cương","req":"bb","noGpa":false,"status":"study"},
+ {"code":"ME001","name":"Giáo dục quốc phòng","tc":0,"block":"Đại cương","req":"bb","noGpa":true,"status":"plan"},
+ {"code":"PE231","name":"Giáo dục thể chất 1","tc":0,"block":"Đại cương","req":"bb","noGpa":true,"status":"plan"},
+ {"code":"PE232","name":"Giáo dục thể chất 2","tc":0,"block":"Đại cương","req":"bb","noGpa":true,"status":"plan"},
+ {"code":"SS003","name":"Tư tưởng Hồ Chí Minh","tc":2,"block":"Đại cương","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"SS004","name":"Kỹ năng nghề nghiệp","tc":2,"block":"Đại cương","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"SS006","name":"Pháp luật đại cương","tc":2,"block":"Đại cương","req":"bb","noGpa":false,"status":"study"},
+ {"code":"SS007","name":"Triết học Mác – Lênin","tc":3,"block":"Đại cương","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"SS008","name":"Kinh tế chính trị Mác – Lênin","tc":2,"block":"Đại cương","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"SS009","name":"Chủ nghĩa xã hội khoa học","tc":2,"block":"Đại cương","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"SS010","name":"Lịch sử Đảng Cộng sản Việt Nam","tc":2,"block":"Đại cương","req":"bb","noGpa":false,"status":"plan"},
+ {"code":"BUS1125","name":"Khởi nghiệp kinh doanh","tc":3,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"DS108","name":"Tiền xử lý và xây dựng bộ dữ liệu","tc":4,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"DS300","name":"Hệ khuyến nghị","tc":4,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"DS307","name":"Phân tích dữ liệu truyền thông xã hội","tc":3,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"DS317","name":"Khai phá dữ liệu trong doanh nghiệp","tc":4,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"DS322","name":"Thiết kế hệ thống học máy","tc":4,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"DS323","name":"Viết báo cáo kỹ thuật và thuyết trình","tc":3,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE102","name":"Các công nghệ nền","tc":3,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE201","name":"Xử lý dữ liệu thống kê","tc":3,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE203","name":"Hệ thống quản trị qui trình nghiệp vụ","tc":4,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE204","name":"Tối ưu hóa công cụ tìm kiếm","tc":4,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE207","name":"Đồ án","tc":2,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE212","name":"Công nghệ dữ liệu lớn","tc":4,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE213","name":"Kỹ thuật phát triển hệ thống web","tc":4,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE221","name":"Kỹ thuật lập trình Python","tc":4,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE231","name":"Quản trị doanh nghiệp công nghệ thông tin","tc":3,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE233","name":"Phân tích và mô hình mạng xã hội","tc":4,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE301","name":"Quản trị quan hệ khách hàng","tc":3,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE302","name":"Kiến trúc và tích hợp hệ thống","tc":3,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE303","name":"Công nghệ Java","tc":4,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE307","name":"Công nghệ lập trình đa nền tảng cho ứng dụng di động","tc":4,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE309","name":"Thực tập doanh nghiệp","tc":2,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE310","name":"Tư duy thiết kế","tc":3,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE313","name":"Phân tích và trực quan dữ liệu","tc":4,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE400","name":"Chuyên đề tốt nghiệp","tc":4,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE402","name":"Hệ thống thông tin địa lý 3 chiều","tc":4,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE403","name":"Khai thác dữ liệu truyền thông xã hội","tc":3,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE501","name":"Đồ án tốt nghiệp","tc":6,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE502","name":"Đồ án tốt nghiệp tại doanh nghiệp","tc":10,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"IE505","name":"Khóa luận tốt nghiệp","tc":10,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"INI01","name":"Thực tập quốc tế","tc":2,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"NT212","name":"An toàn dữ liệu, khôi phục thông tin sau sự cố","tc":3,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"NT213","name":"Bảo mật web và ứng dụng","tc":3,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"SE113","name":"Kiểm chứng phần mềm","tc":4,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"},
+ {"code":"TLH025","name":"Tâm lý học nhân cách","tc":3,"block":"Tự chọn","req":"tc","noGpa":false,"status":"plan"}
+];
+const sample=()=>{
+ const sems=blank();
+ const catalog=DEFAULT_COURSES.map(c=>({...c,id:uid(),score:null,wi:null,note:''}));
+ return{sems,catalog,cfg:cloneCfg(CFG)};
+};
+
+const normCourse=c=>({
+ ...c,
+ id:c.id||uid(),
+ code:String(c.code||'').trim().toUpperCase(),
+ name:String(c.name||'').trim(),
+ tc:Number.isFinite(Number(c.tc))&&Number(c.tc)>=0?Number(c.tc):0,
+ block:BLOCKS.includes(c.block)?c.block:BLOCKS[0],
+ req:c.req==='bb'||c.req==='tc'?c.req:undefined,
+ noGpa:!!c.noGpa,
+ status:STATUS[c.status]?c.status:'plan',
+ score:c.score==null||c.score===''?null:toNum(c.score),
+ wi:c.wi==null||c.wi===''?null:toNum(c.wi),
+ note:typeof c.note==='string'?c.note:''
+});
+
+const normCfg=raw=>{
+ if(!raw||typeof raw!=='object')return cloneCfg(CFG);
+ const total=Number(raw.total)>0?Number(raw.total):CFG.total;
+ const target=Number.isFinite(Number(raw.target))&&Number(raw.target)>0&&Number(raw.target)<=10?Number(raw.target):CFG.target;
+ const pass=Number.isFinite(Number(raw.pass))&&Number(raw.pass)>=0&&Number(raw.pass)<=10?Number(raw.pass):CFG.pass;
+ const rank=Array.isArray(raw.rank)&&raw.rank.length===4&&raw.rank.every(x=>Number.isFinite(Number(x)))?raw.rank.map(Number):[...CFG.rank];
+ const validTable=Array.isArray(raw.table)&&raw.table.length>0&&raw.table.every(t=>Array.isArray(t)&&t.length===3&&Number.isFinite(Number(t[0]))&&Number.isFinite(Number(t[2])));
+ const table=validTable?raw.table.map(t=>[Number(t[0]),String(t[1]||'-'),Number(t[2])]).sort((a,b)=>b[0]-a[0]):CFG.table.map(t=>[...t]);
+ return{total,target,pass,rank,table};
+};
+
+const norm=d=>{
+ const okC=c=>c&&typeof c.code==='string'&&typeof c.name==='string'&&Number.isFinite(Number(c.tc));
+ if(!d||!Array.isArray(d.sems)||!d.sems.every(s=>s&&Array.isArray(s.courses)&&s.courses.every(okC)))throw new Error('bad');
+ const cfg=normCfg(d.cfg);
+ if(Array.isArray(d.catalog)){
+  if(!d.catalog.every(okC)||!d.sems.every(s=>Number.isFinite(Number(s.ord))&&Number(s.ord)>0))throw new Error('bad');
+  const sems=d.sems.map(s=>({...s,id:s.id||uid(),ord:Number(s.ord),courses:s.courses.map(normCourse)})).sort((a,b)=>a.ord-b.ord);
+  const seenCat=new Set();
+  const catalog=[];
+  d.catalog.forEach(raw=>{
+   const c={...normCourse(raw),id:raw.id||uid()};
+   const k=codeOf(c);
+   if(!seenCat.has(k)){seenCat.add(k);catalog.push(c);}
+  });
+  return{sems,catalog,cfg};
+ }
+ const sems=blank(),seen=new Map();
+ d.sems.forEach((s,i)=>{
+  const cs=s.courses.map(normCourse);
+  if(i<8)sems[i].courses=cs;else sems.push({id:uid(),ord:51+Math.floor((i-8)/2)*10+((i-8)%2),courses:cs});
+  cs.forEach(c=>seen.set(codeOf(c),{id:uid(),code:c.code,name:c.name,tc:c.tc,block:c.block,noGpa:c.noGpa,s:c.s}));
+ });
+ return{sems,catalog:[...seen.values()],cfg};
+};
+
+const load=()=>{
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(!raw)return sample();
+  const d=JSON.parse(raw);
+  if(d&&(Array.isArray(d.catalog)||(Array.isArray(d.sems)&&d.sems.some(s=>s&&Array.isArray(s.courses)&&s.courses.some(c=>!c.s)))))return norm(d);
+ }catch(e){}
+ return sample();
+};
+
+/* ===== Logic tính điểm chuẩn UIT ===== */
+const eff=(c,wf)=>{
+ if((c.status==='done'||c.status==='retake')&&c.score!=null&&Number.isFinite(Number(c.score)))return r1(c.score);
+ return wf&&c.status!=='done'&&c.wi!=null&&Number.isFinite(Number(c.wi))?r1(c.wi):null;
+};
+const term=(s,wf,cfg)=>{
+ let reg=0,ok=0,w=0,a=0;
+ s.courses.forEach(c=>{
+  const v=eff(c,wf);
+  reg+=c.tc;
+  if(v!=null){
+   if(v>=cfg.pass)ok+=c.tc;
+   if(!c.noGpa){w+=c.tc;a+=v*c.tc;}
+  }
+ });
+ return{reg,ok,gpa:w?a/w:null};
+};
+const conv=(s,cfg)=>cfg.table.find(t=>s>=t[0])||cfg.table[cfg.table.length-1];
+const cumulative=(sems,wf,cfg)=>{
+ const best=new Map();
+ sems.forEach(s=>s.courses.forEach(c=>{
+  const v=eff(c,wf),k=codeOf(c);
+  if(v!=null&&(!best.has(k)||v>best.get(k).v))best.set(k,{v,c});
+ }));
+ let tc=0,a=0,b=0;
+ const fail=[];
+ const byBlock={};
+ BLOCKS.forEach(bl=>byBlock[bl]=0);
+ best.forEach(({v,c})=>{
+  if(v<cfg.pass)fail.push(c);
+  else if(!c.noGpa){
+   tc+=c.tc;
+   a+=v*c.tc;
+   b+=conv(v,cfg)[2]*c.tc;
+   byBlock[c.block]=(byBlock[c.block]||0)+c.tc;
+  }
+ });
+ return{tc,g10:tc?a/tc:null,g4:tc?b/tc:null,fail,best,byBlock};
+};
+const rankOf=(g,cfg)=>{
+ if(g==null)return'Chưa có điểm';
+ const x=+g.toFixed(2),i=cfg.rank.findIndex(m=>x>=m);
+ return['Xuất sắc','Giỏi','Khá','Trung bình','Yếu / Kém (Cảnh báo)'][i<0?4:i];
+};
+const f=g=>g==null?'--':g.toFixed(2);
+const tag=s=>(s.ord%10===3?'Hè':'HK'+s.ord%10)+' - Năm '+Math.floor(s.ord/10);
+const title=s=>s.ord%10===3?'Học kỳ Hè':'Học kỳ '+((Math.floor(s.ord/10)-1)*2+s.ord%10);
+
+/* ===== Parser dán bảng danh sách môn từ web UIT (hỗ trợ Header, Tab, Pipe, Phẩy, Khoảng trắng, LT/TH, 3(2,1), IT001.P11) ===== */
+const CODE_RE=/^([A-ZĐ]{2,5}\d{2,4})(?:\.[A-Z0-9]+)?$/i;
+const TC_RE=/^(\d{1,2}(?:\.\d)?)(?:\s*(?:TC|tín\s*chỉ)|\s*\([\d,\s/-]+\))?$/i;
+const parse=text=>{
+ const rows=[];let skip=0,dup=0;
+ const seen=new Set();
+ const lines=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+ let hdr=null;
+ const findCols=cols=>{
+  const normH=cols.map(x=>x.toLowerCase());
+  const codeIdx=normH.findIndex(x=>/mã\s*(mh|môn|hp)|code/.test(x));
+  const nameIdx=normH.findIndex(x=>/tên\s*(mh|môn|hp)|môn\s*học|name/.test(x)&&!/tiếng\s*anh|english/.test(x));
+  const tcIdx=normH.findIndex(x=>/^(số\s*)?(tc|tín\s*chỉ|credit|tổng\s*tc)/.test(x)||/tín\s*chỉ|\btc\b/.test(x));
+  if(codeIdx>=0&&nameIdx>=0)return{codeIdx,nameIdx,tcIdx};
+  return null;
+ };
+ lines.forEach(line=>{
+  const sep=/\t/.test(line)?'\t':/\|/.test(line)?'|':/,/.test(line)?',':null;
+  let cols=sep?line.split(sep).map(x=>x.trim()):line.split(/\s{2,}/).map(x=>x.trim());
+  if(!sep&&cols.length===1){
+   // Single-space separated fallback: e.g. "1 IT001 Nhập môn lập trình 4" or "IT001 Nhập môn lập trình 4"
+   const m=line.match(/^(?:\d+[.)]?\s+)?([A-ZĐ]{2,5}\d{2,4}(?:\.[A-Z0-9]+)?)\s+(.+?)\s+(\d{1,2}(?:\.\d)?)(?:\s*(?:TC|tín\s*chỉ)|\s*\([\d,\s/-]+\))?(?:\s+\d+(?:\s+\d+)*)?$/i);
+   if(m){
+    const code=m[1].match(CODE_RE)[1].toUpperCase();
+    const tc=parseFloat(m[3]);
+    if(tc>=0&&tc<=20){
+     if(seen.has(code)){dup++;return;}
+     seen.add(code);
+     rows.push({code,name:m[2].trim(),tc,noGpa:/^(PE|ME)\d/i.test(code)});
+     return;
+    }
+   }
+   skip++;return;
+  }
+  const colsNonEmpty=cols.filter(Boolean);
+  if(!hdr){
+   const detected=findCols(cols);
+   if(detected){hdr=detected;return;}
+  }
+  if(hdr&&cols[hdr.codeIdx]&&CODE_RE.test(cols[hdr.codeIdx])){
+   const code=cols[hdr.codeIdx].match(CODE_RE)[1].toUpperCase();
+   const name=(cols[hdr.nameIdx]||'').trim();
+   let tc=null;
+   if(hdr.tcIdx>=0&&cols[hdr.tcIdx]){
+    const tm=cols[hdr.tcIdx].match(TC_RE);
+    if(tm)tc=parseFloat(tm[1]);
+   }
+   if(tc==null){
+    const rest=cols.slice(hdr.nameIdx+1);
+    for(const cell of rest){const tm=cell.match(TC_RE);if(tm&&parseFloat(tm[1])<=20){tc=parseFloat(tm[1]);break;}}
+   }
+   if(!name||tc==null||tc<0||tc>20){skip++;return;}
+   if(seen.has(code)){dup++;return;}
+   seen.add(code);
+   rows.push({code,name,tc,noGpa:/^(PE|ME)\d/i.test(code)});
+   return;
+  }
+  const i=colsNonEmpty.findIndex(x=>CODE_RE.test(x));
+  if(i<0){skip++;return;}
+  const code=colsNonEmpty[i].match(CODE_RE)[1].toUpperCase();
+  const rest=colsNonEmpty.slice(i+1);
+  const n=rest.findIndex(x=>{const tm=x.match(TC_RE);return tm&&parseFloat(tm[1])>=0&&parseFloat(tm[1])<=20;});
+  if(n<1){skip++;return;}
+  const tc=parseFloat(rest[n].match(TC_RE)[1]);
+  const name=(sep==='\t'||sep==='|'||!sep)?rest[0]:rest.slice(0,n).join(', ');
+  if(!name||/^tên\s*(mh|môn)/i.test(name)){skip++;return;}
+  if(seen.has(code)){dup++;return;}
+  seen.add(code);
+  rows.push({code,name,tc,noGpa:/^(PE|ME)\d/i.test(code)});
+ });
+ return{rows,skip,dup};
+};
+
+/* ===== Components ===== */
+function Badge({v,cfg}){
+ if(v==null)return <span className="m text-xs">Chưa có điểm</span>;
+ const bad=v<cfg.pass;
+ const col=bad?'bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30'
+  :v>=8?'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30'
+  :v>=7?'bg-sky-500/15 text-sky-700 dark:text-sky-400 border-sky-500/30'
+  :v>=6?'bg-violet-500/15 text-violet-700 dark:text-violet-400 border-violet-500/30'
+  :'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30';
+ const t=conv(v,cfg);
+ return <span className={'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold border whitespace-nowrap tabular-nums '+col}>
+  {v.toFixed(1)} · {t[1]} ({t[2].toFixed(1)}){bad?' · Rớt môn':''}
+ </span>;
+}
+
+/* Smooth numeric input for What-if scores (won't swallow "8." while typing) */
+function ScoreInput({value,onCommit,placeholder='Điểm dự kiến',className='i'}){
+ const [raw,setRaw]=useState(value==null?'':String(value));
+ const [focused,setFocused]=useState(false);
+ useEffect(()=>{if(!focused)setRaw(value==null?'':String(value));},[value,focused]);
+ const handleChange=e=>{
+  const s=e.target.value;
+  if(s!==''&&!/^\d{0,2}([.,]\d{0,2})?$/.test(s))return;
+  setRaw(s);
+  if(s===''){onCommit(null);return;}
+  if(/[.,]$/.test(s))return;
+  const n=parseFloat(s.replace(',','.'));
+  if(Number.isFinite(n)&&n>=0&&n<=10)onCommit(n);
+ };
+ const handleBlur=()=>{
+  setFocused(false);
+  if(raw===''){onCommit(null);return;}
+  const n=parseFloat(raw.replace(',','.'));
+  if(!Number.isFinite(n)){setRaw(value==null?'':String(value));return;}
+  const clamped=Math.min(10,Math.max(0,n));
+  setRaw(String(clamped));
+  onCommit(clamped);
+ };
+ return <input
+  className={className+' tabular-nums'}
+  inputMode="decimal"
+  placeholder={placeholder}
+  value={raw}
+  onFocus={()=>setFocused(true)}
+  onChange={handleChange}
+  onBlur={handleBlur}
+  onKeyDown={e=>{if(e.key==='Enter')e.target.blur();}}
+ />;
+}
+
+function Modal({title:modalTitle,close,wide,children}){
+ useEffect(()=>{
+  const onKey=e=>{if(e.key==='Escape')close();};
+  window.addEventListener('keydown',onKey);
+  return()=>window.removeEventListener('keydown',onKey);
+ },[close]);
+ return <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-3" onMouseDown={e=>{if(e.target===e.currentTarget)close();}}>
+  <div className={'card w-full '+(wide?'max-w-3xl':'max-w-xl')+' max-h-[90vh] flex flex-col shadow-2xl'}>
+   <div className="flex justify-between items-center gap-2 px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 shrink-0">
+    <h2 className="font-semibold text-base">{modalTitle}</h2>
+    <button className="b !p-1.5" aria-label="Đóng" onClick={close}><X size={16}/></button>
+   </div>
+   <div className="p-4 overflow-y-auto space-y-3">{children}</div>
+  </div>
+ </div>;
+}
+
+const L=({t,children})=><label className="block text-xs sm:text-sm space-y-1"><span className="m block">{t}</span>{children}</label>;
+
+function CourseForm({init,save,cfg,retakeSems=[],onRetake}){
+ const [c,set]=useState({...init,req:reqOf(init),score:init.score==null?'':String(init.score)});
+ const [calc,setCalc]=useState(!!init.comp);
+ const [cp,setCp]=useState(init.comp?{v:[...init.comp.v],w:[...init.comp.w]}:{v:['','','',''],w:[10,20,20,50]});
+ const [editMeta,setEditMeta]=useState(false);
+ const [err,setErr]=useState('');
+ const up=(k,v)=>set(prev=>({...prev,[k]:v}));
+ const wNums=cp.w.map(x=>x===''?0:Number(x));
+ const sum=wNums.reduce((a,b)=>a+b,0);
+ const wValid=Math.abs(sum-100)<0.01&&wNums.every(w=>Number.isFinite(w)&&w>=0);
+ const allFilled=wValid&&wNums.every((w,i)=>w===0||(cp.v[i]!==''&&toNum(cp.v[i])!=null&&toNum(cp.v[i])>=0&&toNum(cp.v[i])<=10));
+ const result=allFilled?r1(wNums.reduce((a,w,i)=>a+(w?toNum(cp.v[i])*w/100:0),0)):null;
+
+ // Reverse calculator for CK (final exam) when QT, TH, GK are filled and CK is empty
+ const ckNeeded=useMemo(()=>{
+  if(!calc||!wValid||wNums[3]<=0||cp.v[3]!=='')return null;
+  const first3Ok=[0,1,2].every(i=>wNums[i]===0||(cp.v[i]!==''&&toNum(cp.v[i])!=null&&toNum(cp.v[i])>=0&&toNum(cp.v[i])<=10));
+  if(!first3Ok)return null;
+  const partial=[0,1,2].reduce((a,i)=>a+(wNums[i]?toNum(cp.v[i])*wNums[i]/100:0),0);
+  const need=t=>(t-partial)/(wNums[3]/100);
+  return[cfg.pass,7,8,9].filter((t,i,arr)=>i===0||t>cfg.pass).map(t=>({t,req:need(t)}));
+ },[calc,wValid,cp,cfg.pass]);
+
+ const graded=c.status==='done'||c.status==='retake';
+ const anyCompInput=cp.v.some(x=>x!=='');
+
+ const submit=()=>{
+  setErr('');
+  if(!c.name.trim())return setErr('Tên môn học không được để trống.');
+  const tc=Number(c.tc);
+  if(!Number.isFinite(tc)||tc<0||tc>20)return setErr('Số tín chỉ phải từ 0 đến 20.');
+  let score=null;
+  if(graded){
+   if(calc){
+    if(c.status==='done'||anyCompInput){
+     if(result==null)return setErr('Tổng tỷ trọng phải bằng 100% và các cột có tỷ trọng > 0% cần điểm từ 0 đến 10.');
+     score=result;
+    }
+   }else{
+    if(c.score!==''){
+     const n=toNum(c.score);
+     if(n==null||n<0||n>10)return setErr('Điểm tổng kết phải từ 0 đến 10.');
+     score=r1(n);
+    }else if(c.status==='done'){
+     return setErr('Trạng thái "Đã có điểm" cần nhập điểm tổng kết (hoặc chuyển sang "Đang học" / "Dự kiến").');
+    }
+   }
+  }
+  save({
+   ...c,
+   code:c.code.trim().toUpperCase(),
+   name:c.name.trim(),
+   tc,
+   score,
+   comp:graded&&calc?{v:cp.v.map(String),w:wNums}:null,
+   s:0
+  },editMeta);
+ };
+
+ const directNum=c.score===''?null:toNum(c.score);
+ const directPreview=directNum!=null&&directNum>=0&&directNum<=10?r1(directNum):null;
+
+ return <div className="space-y-3">
+  <div className="flex items-start justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-zinc-800">
+   <div>
+    <p className="font-semibold text-sm sm:text-base">{c.code} — {c.name}</p>
+    <p className="m text-xs">{c.tc} TC · {c.block}{c.noGpa?' · Không tính GPA':''}</p>
+   </div>
+   <button type="button" className="b !py-1 !px-2 text-xs" onClick={()=>setEditMeta(!editMeta)}><Pencil size={12}/>{editMeta?'Ẩn':'Sửa thông tin'}</button>
+  </div>
+
+  {editMeta&&<div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2.5 rounded-lg bg-zinc-100/70 dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800">
+   <div className="sm:col-span-3"><L t="Tên môn học"><input className="i" value={c.name} onChange={e=>up('name',e.target.value)}/></L></div>
+   <L t="Số tín chỉ"><input className="i tabular-nums" type="number" min="0" max="20" step="1" value={c.tc} onChange={e=>up('tc',e.target.value)}/></L>
+   <L t="Khối kiến thức"><select className="i" value={c.block} onChange={e=>up('block',e.target.value)}>{BLOCKS.map(x=><option key={x}>{x}</option>)}</select></L>
+   <L t="Loại môn"><select className="i" value={c.req} onChange={e=>up('req',e.target.value)}><option value="bb">Bắt buộc</option><option value="tc">Tự chọn</option></select></L>
+   <p className="sm:col-span-3 m text-[11px]">Thay đổi tên / số tín chỉ / khối / loại môn sẽ đồng bộ với Kho môn học và các lần học cùng mã {c.code}.</p>
+  </div>}
+
+  <L t="Trạng thái">
+   <select className="i" value={c.status} onChange={e=>up('status',e.target.value)}>
+    {Object.entries(STATUS).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+   </select>
+  </L>
+
+  <label className="flex items-center gap-2 text-sm cursor-pointer">
+   <input type="checkbox" checked={c.noGpa} onChange={e=>up('noGpa',e.target.checked)}/>
+   <span>Không tính vào GPA (GDTC, GDQP-AN, Anh văn tăng cường...)</span>
+  </label>
+
+  {graded&&<div className="space-y-3 pt-1">
+   <label className="flex items-center gap-2 text-sm cursor-pointer">
+    <input type="checkbox" checked={calc} onChange={e=>setCalc(e.target.checked)}/>
+    <span>Tính từ 4 cột điểm thành phần (QT, TH, GK, CK)</span>
+   </label>
+
+   {calc?<div className="space-y-2.5 p-3 rounded-lg bg-zinc-100/70 dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800">
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+     {['QT','TH','GK','CK'].map((n,i)=><div key={n} className="space-y-1.5">
+      <L t={'Điểm '+n}>
+       <input className="i tabular-nums" type="number" min="0" max="10" step="0.1" placeholder="0–10" value={cp.v[i]} onChange={e=>setCp({...cp,v:cp.v.map((x,j)=>j===i?e.target.value:x)})}/>
+      </L>
+      <L t="Tỷ trọng %">
+       <input className="i tabular-nums" type="number" min="0" max="100" step="5" value={cp.w[i]} onChange={e=>setCp({...cp,w:cp.w.map((x,j)=>j===i?e.target.value:x)})}/>
+      </L>
+     </div>)}
+    </div>
+    <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm pt-1 border-t border-zinc-200 dark:border-zinc-800">
+     <span>Tổng tỷ trọng: <b className={'tabular-nums '+(wValid?'text-emerald-600 dark:text-emerald-400':'text-rose-500')}>{+sum.toFixed(1)}%</b></span>
+     <span className="flex items-center gap-1.5">Tổng kết: <Badge v={result} cfg={cfg}/></span>
+    </div>
+    {ckNeeded&&<div className="text-xs rounded-md bg-indigo-500/10 border border-indigo-500/20 p-2 space-y-1">
+     <p className="font-semibold text-indigo-600 dark:text-indigo-400">Tính ngược điểm Cuối kỳ (CK) cần tối thiểu:</p>
+     <div className="flex flex-wrap gap-x-3 gap-y-1 tabular-nums">
+      {ckNeeded.map(({t,req})=><span key={t} className={req>10?'text-rose-500':req<=0?'text-emerald-600 dark:text-emerald-400':''}>
+       Đạt {t.toFixed(1)}: <b>{req<=0?'Đã đủ':req>10?'>10 (không thể)':req.toFixed(2)}</b>
+      </span>)}
+     </div>
+    </div>}
+    {c.status==='retake'&&!anyCompInput&&<p className="m text-xs">Có thể lưu trạng thái "Học lại / Cải thiện" trước khi có điểm.</p>}
+   </div>:<div className="space-y-1.5">
+    <L t={'Điểm tổng kết (hệ 10)'+(c.status==='retake'?' — bỏ trống nếu chưa thi':'')}>
+     <input className="i tabular-nums" type="number" min="0" max="10" step="0.1" placeholder="VD: 7.5" value={c.score} onChange={e=>up('score',e.target.value)}/>
+    </L>
+    {directPreview!=null&&<div className="flex items-center gap-2 text-xs"><span className="m">Xem trước:</span><Badge v={directPreview} cfg={cfg}/></div>}
+   </div>}
+  </div>}
+
+  <L t="Ghi chú (lịch thi, giảng viên, phòng máy...)">
+   <textarea className="i min-h-[68px]" placeholder="VD: Thầy Nam, phòng E3.2, thi cuối kỳ thứ 5..." value={c.note} onChange={e=>up('note',e.target.value)}/>
+  </L>
+  {onRetake&&retakeSems.length>0&&<div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-zinc-100/70 dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800">
+   <span className="text-xs m">Muốn học lại / cải thiện môn này ở kỳ khác?</span>
+   <select className="i !w-auto !py-1 !px-2 text-xs" aria-label="Xếp học lại hoặc cải thiện" value="" onChange={e=>{if(e.target.value)onRetake(e.target.value);}}>
+    <option value="">+ Chọn học kỳ học lại</option>
+    {retakeSems.map(s=><option key={s.id} value={s.id}>{tag(s)}</option>)}
+   </select>
+  </div>}
+  {err&&<p className="text-rose-600 dark:text-rose-400 text-xs sm:text-sm bg-rose-500/10 border border-rose-500/25 rounded-lg p-2">{err}</p>}
+  <div className="flex justify-end gap-2 pt-1">
+   <button className="b p" onClick={submit}><Check size={15}/>Lưu môn học</button>
+  </div>
+ </div>;
+}
+
+function SettingsForm({cfg,save,onResetAll}){
+ const [d,set]=useState(()=>cloneCfg(cfg));
+ const [err,setErr]=useState('');
+ const num=(t,val,on,step='0.1')=><L t={t}><input className="i tabular-nums" type="number" step={step} value={val} onChange={e=>on(e.target.value)}/></L>;
+ const done=()=>{
+  setErr('');
+  const total=Number(d.total),target=Number(d.target),pass=Number(d.pass);
+  const rank=d.rank.map(Number);
+  const table=d.table.map(t=>[Number(t[0]),String(t[1]||'').trim(),Number(t[2])]);
+  if(!(total>0))return setErr('Tổng tín chỉ tốt nghiệp phải lớn hơn 0.');
+  if(!Number.isFinite(target)||target<=0||target>10)return setErr('GPA mục tiêu phải từ 0.1 đến 10.');
+  if(!Number.isFinite(pass)||pass<0||pass>10)return setErr('Điểm qua môn phải từ 0 đến 10.');
+  if(rank.some(x=>!Number.isFinite(x)||x<0||x>10))return setErr('Ngưỡng xếp loại phải là số từ 0 đến 10.');
+  if(table.some(t=>!Number.isFinite(t[0])||!t[1]||!Number.isFinite(t[2])))return setErr('Bảng quy đổi có ô chưa hợp lệ.');
+  save({total,target,pass,rank,table:table.sort((a,b)=>b[0]-a[0])});
+ };
+ return <div className="space-y-4">
+  <div className="grid grid-cols-3 gap-2">
+   {num('Tín chỉ tốt nghiệp',d.total,v=>set({...d,total:v}),'1')}
+   {num('GPA mục tiêu',d.target,v=>set({...d,target:v}))}
+   {num('Điểm qua môn',d.pass,v=>set({...d,pass:v}))}
+  </div>
+  <div className="space-y-1.5">
+   <p className="text-xs font-semibold">Ngưỡng xếp loại (hệ 10)</p>
+   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+    {['Xuất sắc từ','Giỏi từ','Khá từ','Trung bình từ'].map((t,i)=><div key={t}>{num(t,d.rank[i],v=>set({...d,rank:d.rank.map((x,j)=>j===i?v:x)}))}</div>)}
+   </div>
+  </div>
+  <div className="space-y-1.5">
+   <p className="text-xs font-semibold">Bảng quy đổi điểm (Chuẩn ĐHQG-HCM / UIT)</p>
+   <div className="grid grid-cols-3 gap-2 m text-[11px] font-medium px-1"><span>Điểm từ (hệ 10)</span><span>Điểm chữ</span><span>Hệ 4</span></div>
+   <div className="space-y-1.5">
+    {d.table.map((r,i)=><div key={i} className="grid grid-cols-3 gap-2">
+     <input className="i tabular-nums" type="number" step="0.1" value={r[0]} onChange={e=>set({...d,table:d.table.map((y,j)=>j===i?[e.target.value,y[1],y[2]]:y)})}/>
+     <input className="i" value={r[1]} onChange={e=>set({...d,table:d.table.map((y,j)=>j===i?[y[0],e.target.value,y[2]]:y)})}/>
+     <input className="i tabular-nums" type="number" step="0.1" value={r[2]} onChange={e=>set({...d,table:d.table.map((y,j)=>j===i?[y[0],y[1],e.target.value]:y)})}/>
+    </div>)}
+   </div>
+  </div>
+  {err&&<p className="text-rose-500 text-xs">{err}</p>}
+  <div className="flex flex-wrap justify-between gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+   <button className="b d" onClick={onResetAll}><Trash2 size={14}/>Xóa toàn bộ dữ liệu</button>
+   <div className="flex gap-2">
+    <button className="b" onClick={()=>set(cloneCfg(CFG))}><RotateCcw size={14}/>Khôi phục mặc định</button>
+    <button className="b p" onClick={done}><Check size={14}/>Lưu cài đặt</button>
+   </div>
+  </div>
+ </div>;
+}
+
+function CatForm({init,codes,save}){
+ const [c,set]=useState({...init,req:reqOf(init),tc:String(init.tc)}),[err,setErr]=useState('');
+ const up=(k,v)=>set({...c,[k]:v});
+ const origCode=(init.code||'').trim().toUpperCase();
+ const submit=()=>{
+  const code=c.code.trim().toUpperCase();
+  const tc=Number(c.tc);
+  if(!code||!c.name.trim())return setErr('Nhập mã môn và tên môn.');
+  if(codes.includes(code)&&code!==origCode)return setErr('Mã môn này đã tồn tại (trong kho hoặc đã xếp ở học kỳ).');
+  if(!Number.isFinite(tc)||tc<0||tc>20)return setErr('Số tín chỉ phải từ 0 đến 20.');
+  save({...c,code,name:c.name.trim(),tc,s:0});
+ };
+ return <div className="space-y-3">
+  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+   <L t="Mã môn"><input className="i uppercase" placeholder="VD: IT008" value={c.code} onChange={e=>up('code',e.target.value)}/></L>
+   <div className="sm:col-span-2"><L t="Tên môn học"><input className="i" placeholder="VD: Lập trình trực quan" value={c.name} onChange={e=>up('name',e.target.value)}/></L></div>
+  </div>
+  <div className="grid grid-cols-3 gap-2">
+   <L t="Số tín chỉ"><input className="i tabular-nums" type="number" min="0" max="20" step="1" value={c.tc} onChange={e=>up('tc',e.target.value)}/></L>
+   <L t="Khối kiến thức"><select className="i" value={c.block} onChange={e=>up('block',e.target.value)}>{BLOCKS.map(x=><option key={x}>{x}</option>)}</select></L>
+   <L t="Loại môn"><select className="i" value={c.req} onChange={e=>up('req',e.target.value)}><option value="bb">Bắt buộc</option><option value="tc">Tự chọn</option></select></L>
+  </div>
+  <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" checked={c.noGpa} onChange={e=>up('noGpa',e.target.checked)}/>Không tính vào GPA (GDTC, GDQP-AN...)</label>
+  {err&&<p className="text-rose-500 text-xs">{err}</p>}
+  <div className="flex justify-end"><button className="b p" onClick={submit}><Check size={15}/>Lưu vào kho</button></div>
+ </div>;
+}
+
+function Bulk({codes,placedCodes=[],save}){
+ const [text,setText]=useState('');
+ const [block,setBlock]=useState(BLOCKS[0]);
+ const [req,setReq]=useState('bb');
+ const [items,setItems]=useState([]);
+ const [meta,setMeta]=useState({skip:0,dup:0,total:0});
+ const codesRef=useRef(codes);
+ codesRef.current=codes;
+
+ useEffect(()=>{
+  const {rows,skip,dup}=parse(text);
+  setMeta({skip,dup,total:rows.length});
+  const cs=codesRef.current;
+  setItems(rows.map(r=>({
+   ...r,
+   exists:cs.includes(r.code),
+   selected:!cs.includes(r.code)
+  })));
+ },[text]);
+
+ useEffect(()=>{
+  setItems(prev=>prev.map(it=>{
+   const ex=codes.includes(it.code);
+   return ex===it.exists?it:{...it,exists:ex,selected:ex?false:it.selected};
+  }));
+ },[codes]);
+
+ const updateItem=(code,patch)=>setItems(prev=>prev.map(it=>it.code===code?{...it,...patch}:it));
+ const toAdd=items.filter(it=>it.selected&&!it.exists&&it.name.trim()&&Number.isFinite(Number(it.tc))&&Number(it.tc)>=0&&Number(it.tc)<=20);
+
+ return <div className="space-y-3">
+  <p className="m text-xs sm:text-sm">Copy nguyên bảng danh sách môn học từ web trường (<b>daa.uit.edu.vn</b>, <b>student.uit.edu.vn</b>...) rồi dán vào bên dưới. Hỗ trợ bảng có dòng tiêu đề, tab, dấu phẩy, <code>|</code>, khoảng trắng, mã lớp dạng <code>IT001.P11</code> và số tín chỉ dạng <code>3(2,1)</code>.</p>
+  <textarea className="i h-32 font-mono text-xs" value={text} onChange={e=>setText(e.target.value)} placeholder={'VD:\n1\tIT008\tLập trình trực quan\t4\t3\t1\nIT009 | Giới thiệu ngành | 2\nSS008, Kinh tế chính trị Mác - Lênin, 2'}/>
+  <div className="flex flex-wrap items-end justify-between gap-2">
+   <div className="flex flex-wrap gap-2">
+    <div className="w-44"><L t="Khối kiến thức mặc định"><select className="i" value={block} onChange={e=>setBlock(e.target.value)}>{BLOCKS.map(x=><option key={x}>{x}</option>)}</select></L></div>
+    <div className="w-36"><L t="Loại mặc định"><select className="i" value={req} onChange={e=>setReq(e.target.value)}><option value="bb">Bắt buộc</option><option value="tc">Tự chọn</option></select></L></div>
+   </div>
+   {text.trim()&&<p className="text-xs m pb-2">
+    Nhận diện <b className="text-zinc-900 dark:text-zinc-100">{meta.total}</b> môn · Mới <b className="text-emerald-600 dark:text-emerald-400">{items.filter(i=>!i.exists).length}</b>
+    {meta.dup>0&&<> · Trùng trong văn bản: {meta.dup}</>}
+    {meta.skip>0&&<> · Bỏ qua: {meta.skip} dòng</>}
+   </p>}
+  </div>
+  {items.length>0&&<div className="border border-zinc-200 dark:border-zinc-800 rounded-lg overflow-hidden">
+   <div className="max-h-60 overflow-auto">
+    <table className="w-full text-xs text-left">
+     <thead className="sticky top-0 bg-zinc-100 dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 m">
+      <tr>
+       <th className="p-2 w-8"></th>
+       <th className="p-2 w-24">Mã môn</th>
+       <th className="p-2">Tên môn (có thể sửa)</th>
+       <th className="p-2 w-16 text-center">TC</th>
+       <th className="p-2 w-20 text-center">K.GPA</th>
+      </tr>
+     </thead>
+     <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800/70">
+      {items.map(r=><tr key={r.code} className={r.exists?'opacity-45 bg-zinc-50 dark:bg-zinc-950/30':''}>
+       <td className="p-2 text-center"><input type="checkbox" disabled={r.exists} checked={r.selected} onChange={e=>updateItem(r.code,{selected:e.target.checked})}/></td>
+       <td className="p-2 font-semibold whitespace-nowrap">{r.code}{r.exists&&<span className="block text-[10px] font-normal m">{placedCodes&&placedCodes.includes(r.code)?'Đã xếp':'Đã có'}</span>}</td>
+       <td className="p-1.5"><input className="i !py-1 !text-xs" disabled={r.exists} value={r.name} onChange={e=>updateItem(r.code,{name:e.target.value})}/></td>
+       <td className="p-1.5"><input className="i !py-1 !text-xs text-center tabular-nums" type="number" min="0" max="20" disabled={r.exists} value={r.tc} onChange={e=>updateItem(r.code,{tc:e.target.value})}/></td>
+       <td className="p-2 text-center"><input type="checkbox" disabled={r.exists} checked={r.noGpa} onChange={e=>updateItem(r.code,{noGpa:e.target.checked})} title="Không tính vào GPA"/></td>
+      </tr>)}
+     </tbody>
+    </table>
+   </div>
+  </div>}
+  <div className="flex justify-end">
+   <button className="b p" disabled={!toAdd.length} onClick={()=>save(toAdd.map(r=>({id:uid(),code:r.code,name:r.name.trim(),tc:Number(r.tc),block,req,noGpa:!!r.noGpa,s:0})))}>
+    <Plus size={15}/>Thêm {toAdd.length} môn vào kho
+   </button>
+  </div>
+ </div>;
+}
+
+function App(){
+ const [data,setData]=useState(load);
+ const {sems,catalog,cfg}=data;
+ const [dark,setDark]=useState(true);
+ const [wf,setWf]=useState(false);
+ const [q,setQ]=useState('');
+ const [flt,setFlt]=useState('no');
+ const [semQ,setSemQ]=useState('');
+ const [semFlt,setSemFlt]=useState('all');
+ const [side,setSide]=useState(true);
+ const [view,setView]=useState('table');
+ const [collapsedYears,setCollapsedYears]=useState({});
+ const [over,setOver]=useState(null);
+ const [modal,setModal]=useState(null);
+ const [msg,setMsg]=useState('');
+ const [recentBack,setRecentBack]=useState({codes:[],label:''});
+ const toastTimer=useRef(null);
+ const recentTimer=useRef(null);
+
+ const flash=text=>{
+  setMsg(text);
+  if(toastTimer.current)clearTimeout(toastTimer.current);
+  toastTimer.current=setTimeout(()=>setMsg(''),4500);
+ };
+ const markReturned=(codesArr,label='Mới trả về')=>{
+  if(!codesArr.length)return;
+  setRecentBack({codes:codesArr,label});
+  if(recentTimer.current)clearTimeout(recentTimer.current);
+  recentTimer.current=setTimeout(()=>setRecentBack({codes:[],label:''}),3500);
+ };
+
+ useEffect(()=>{
+  try{localStorage.setItem(KEY,JSON.stringify(data));}
+  catch(e){flash('Trình duyệt không cho lưu tự động. Hãy Export JSON để giữ dữ liệu.');}
+ },[data]);
+ useEffect(()=>{
+  document.documentElement.classList.toggle('dark',dark);
+  document.documentElement.style.colorScheme=dark?'dark':'light';
+ },[dark]);
+ useEffect(()=>{
+  const clearOver=()=>setOver(null);
+  window.addEventListener('dragend',clearOver);
+  return()=>{
+   window.removeEventListener('dragend',clearOver);
+   if(toastTimer.current)clearTimeout(toastTimer.current);
+   if(recentTimer.current)clearTimeout(recentTimer.current);
+  };
+ },[]);
+
+ const close=()=>setModal(null);
+ const ask=(text,yes,danger=false)=>setModal({type:'ask',text,yes,danger});
+ const setSems=fn=>setData(d=>({...d,sems:fn(d.sems)}));
+ const editCourses=(sid,fn)=>setSems(ss=>ss.map(s=>s.id===sid?{...s,courses:fn(s.courses)}:s));
+ const has=(sid,c)=>{const s=sems.find(x=>x.id===sid);return s?s.courses.some(x=>codeOf(x)===codeOf(c)):false;};
+
+ const matchesQuery=(c,queryText)=>{
+  const t=queryText.trim().toLowerCase();
+  return !t||(c.code+' '+c.name).toLowerCase().includes(t);
+ };
+ const revealInUnplaced=(returnedCourses,label='Mới trả về')=>{
+  if(!returnedCourses.length)return;
+  setFlt('no');
+  if(q.trim()&&returnedCourses.some(c=>!matchesQuery(c,q)))setQ('');
+  markReturned(returnedCourses.map(codeOf),label);
+ };
+ const place=(cid,sid)=>{
+  const c=catalog.find(x=>x.id===cid);if(!c)return;
+  const target=sems.find(x=>x.id===sid);if(!target)return;
+  if(has(sid,c))return flash(c.code+' đã có trong '+tag(target)+'.');
+  const again=sems.some(s=>s.courses.some(x=>codeOf(x)===codeOf(c)&&x.score!=null));
+  editCourses(sid,cs=>[...cs,{...c,id:uid(),status:again?'retake':(c.status==='study'?'study':'plan'),score:null,wi:null,comp:null,note:'',s:0}]);
+  setRecentBack(prev=>({...prev,codes:prev.codes.filter(k=>k!==codeOf(c))}));
+  flash('Đã xếp '+c.code+' vào '+tag(target)+' — đã ẩn khỏi Chưa chọn.');
+ };
+ const removeCourseFromSem=(s,c)=>{
+  const key=codeOf(c);
+  const willStillExist=sems.some(x=>x.id!==s.id&&x.courses.some(y=>codeOf(y)===key));
+  setData(d=>{
+   const nextSems=d.sems.map(x=>x.id===s.id?{...x,courses:x.courses.filter(y=>y.id!==c.id)}:x);
+   const stillPlaced=nextSems.some(x=>x.courses.some(y=>codeOf(y)===key));
+   let nextCat=d.catalog;
+   if(!stillPlaced&&!d.catalog.some(x=>codeOf(x)===key)){
+    nextCat=[...d.catalog,{id:uid(),code:c.code,name:c.name,tc:c.tc,block:c.block,req:reqOf(c),noGpa:!!c.noGpa,status:c.status==='study'?'study':'plan',s:c.s?1:0}];
+   }
+   return{...d,sems:nextSems,catalog:nextCat};
+  });
+  if(!willStillExist){
+   revealInUnplaced([c]);
+   flash('Đã bỏ '+c.code+' khỏi '+tag(s)+' — đã hiện lại ở cột Chưa chọn.');
+  }else{
+   flash('Đã bỏ '+c.code+' khỏi '+tag(s)+' (môn vẫn còn ở học kỳ khác).');
+  }
+ };
+ const removeSem=s=>{
+  const returned=[];
+  const seenRet=new Set();
+  s.courses.forEach(c=>{
+   const key=codeOf(c);
+   if(seenRet.has(key))return;
+   const stillPlaced=sems.some(x=>x.id!==s.id&&x.courses.some(y=>codeOf(y)===key));
+   if(!stillPlaced){seenRet.add(key);returned.push(c);}
+  });
+  setData(d=>{
+   const nextSems=d.sems.filter(x=>x.id!==s.id);
+   const nextCat=[...d.catalog];
+   s.courses.forEach(c=>{
+    const key=codeOf(c);
+    const stillPlaced=nextSems.some(x=>x.courses.some(y=>codeOf(y)===key));
+    if(!stillPlaced&&!nextCat.some(x=>codeOf(x)===key)){
+     nextCat.push({id:uid(),code:c.code,name:c.name,tc:c.tc,block:c.block,req:reqOf(c),noGpa:!!c.noGpa,status:c.status==='study'?'study':'plan',s:c.s?1:0});
+    }
+   });
+   return{...d,sems:nextSems,catalog:nextCat};
+  });
+  if(returned.length){
+   revealInUnplaced(returned);
+   flash('Đã xóa '+tag(s)+' — '+returned.length+' môn đã hiện lại ở cột Chưa chọn.');
+  }else{
+   flash('Đã xóa '+tag(s)+'.');
+  }
+ };
+ const scheduleRetake=(c,sid)=>{
+  const target=sems.find(x=>x.id===sid);if(!target)return;
+  if(has(sid,c))return flash(c.code+' đã có trong '+tag(target)+'.');
+  editCourses(sid,cs=>[...cs,{...c,id:uid(),status:'retake',score:null,wi:null,comp:null,note:'',s:0}]);
+  flash('Đã xếp học lại / cải thiện '+c.code+' vào '+tag(target)+'.');
+ };
+ const move=(from,id,to)=>{
+  const c=sems.find(s=>s.id===from)?.courses.find(x=>x.id===id);
+  if(!c||from===to)return;
+  if(has(to,c))return flash(c.code+' đã có trong '+tag(sems.find(x=>x.id===to))+'.');
+  setSems(ss=>ss.map(s=>s.id===from?{...s,courses:s.courses.filter(x=>x.id!==id)}:s.id===to?{...s,courses:[...s.courses,{...c,s:0}]}:s));
+ };
+ const drag=(e,v)=>{
+  if(e.target.closest('input,select,button,textarea')){e.preventDefault();return;}
+  e.dataTransfer.setData('text/plain',JSON.stringify(v));
+  e.dataTransfer.effectAllowed='move';
+ };
+ const drop=(e,sid)=>{
+  e.preventDefault();setOver(null);
+  try{
+   const raw=e.dataTransfer.getData('text/plain');if(!raw)return;
+   const d=JSON.parse(raw);
+   d.cat?place(d.cat,sid):move(d.from,d.id,sid);
+  }catch(x){}
+ };
+ const sync=(old,info)=>setData(d=>{
+  const f1=c=>codeOf(c)===old?{...c,...info}:c;
+  return{...d,catalog:d.catalog.map(f1),sems:d.sems.map(s=>({...s,courses:s.courses.map(f1)}))};
+ });
+
+ const cum=useMemo(()=>cumulative(sems,wf,cfg),[sems,wf,cfg]);
+ const real=useMemo(()=>cumulative(sems,false,cfg),[sems,cfg]);
+ const pct=Math.min(100,cum.tc/cfg.total*100||0);
+ const cumConv=cum.g10!=null?conv(+cum.g10.toFixed(2),cfg):null;
+
+ // Extra quick stats
+ const stats=useMemo(()=>{
+  let passed=0,studying=0,scheduledTc=0;
+  const retakeMap={};
+  sems.forEach(s=>s.courses.forEach(c=>{
+   scheduledTc+=c.tc;
+   if(c.status==='study')studying++;
+   const v=eff(c,wf);
+   if(v==null)retakeMap[codeOf(c)]=tag(s);
+  }));
+  cum.best.forEach(({v})=>{if(v>=cfg.pass)passed++;});
+  return{passed,studying,scheduledTc,retakeMap};
+ },[sems,wf,cum,cfg.pass]);
+
+ const chart=useMemo(()=>sems.map((s,i)=>{
+  const t=term(s,wf,cfg).gpa;
+  const c=cumulative(sems.slice(0,i+1),wf,cfg).g10;
+  return{
+   name:'N'+Math.floor(s.ord/10)+' '+(s.ord%10===3?'Hè':'HK'+s.ord%10),
+   'ĐTBHK':t==null?null:+t.toFixed(2),
+   'GPA tích lũy':t==null||c==null?null:+c.toFixed(2)
+  };
+ }),[sems,wf,cfg]);
+
+ const exportJson=async()=>{
+  const text=JSON.stringify(data,null,2),filename='so-diem-uit.json';
+  try{
+   if(window.claude&&window.claude.use){const d=await window.claude.use('downloads');if(d){await d.save({filename,data:text});flash('Đã xuất file '+filename);return;}}
+   const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+   const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();
+   setTimeout(()=>URL.revokeObjectURL(url),1000);
+   flash('Đã xuất file '+filename);
+  }catch(e){flash('Chưa lưu được file sao lưu.');}
+ };
+ const importJson=async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  try{
+   const d=JSON.parse(await file.text());
+   const n=norm(d);
+   ask('Thay toàn bộ dữ liệu hiện tại bằng nội dung file "'+file.name+'"?',()=>{setData(n);flash('Đã nhập dữ liệu từ file JSON.');});
+  }catch(x){flash('File JSON không đúng định dạng của ứng dụng.');}
+ };
+
+ const catalogCodes=useMemo(()=>catalog.map(codeOf),[catalog]);
+ const placed=useMemo(()=>{
+  const m=new Map();
+  sems.forEach(s=>s.courses.forEach(c=>{
+   const k=codeOf(c);
+   if(!m.has(k))m.set(k,[]);
+   m.get(k).push(tag(s));
+  }));
+  return m;
+ },[sems]);
+ const placedCodes=useMemo(()=>[...placed.keys()],[placed]);
+ const allCodes=useMemo(()=>[...new Set([...catalogCodes,...placedCodes])],[catalogCodes,placedCodes]);
+ const unplacedAll=catalog.filter(c=>!placed.has(codeOf(c)));
+ const placedAll=catalog.filter(c=>placed.has(codeOf(c)));
+ const unplacedCount=unplacedAll.length;
+ const placedCount=placedAll.length;
+ const activePool=flt==='yes'?placedAll:unplacedAll;
+ const list=activePool.filter(c=>matchesQuery(c,q));
+
+ // Semester filter matching
+ const semFiltering=semQ.trim()!==''||semFlt!=='all';
+ const matchCourse=c=>{
+  const qOk=!semQ.trim()||(c.code+' '+c.name+' '+(c.note||'')).toLowerCase().includes(semQ.trim().toLowerCase());
+  if(!qOk)return false;
+  const v=eff(c,wf);
+  if(semFlt==='plan')return c.status==='plan'&&v==null;
+  if(semFlt==='study')return c.status==='study';
+  if(semFlt==='fail')return v!=null&&v<cfg.pass;
+  if(semFlt==='improve')return v!=null&&v>=cfg.pass&&v<7&&!c.noGpa;
+  if(semFlt==='ungraded')return v==null;
+  return true;
+ };
+
+ const hasSample=catalog.concat(...sems.map(s=>s.courses)).some(c=>c.s);
+ const pick=(label,fn,excludeId,selCls='')=><select className={'i !py-1 !px-2 text-xs '+selCls} aria-label={label} value="" onChange={e=>{if(e.target.value)fn(e.target.value);}}>
+  <option value="">{label}</option>
+  {sems.filter(s=>s.id!==excludeId).map(s=><option key={s.id} value={s.id}>{tag(s)}</option>)}
+ </select>;
+
+ const column=(s,cls='')=>{
+  const t=term(s,wf,cfg);
+  const matchingCount=semFiltering?s.courses.filter(matchCourse).length:s.courses.length;
+  return <div key={s.id}
+   onDragOver={e=>{e.preventDefault();if(over!==s.id)setOver(s.id);}}
+   onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))setOver(null);}}
+   onDrop={e=>drop(e,s.id)}
+   className={'card p-2.5 space-y-2 min-h-[11rem] transition-colors '+cls+(over===s.id?' !border-indigo-500 ring-2 ring-indigo-500/25 bg-indigo-500/[0.03] dark:bg-indigo-500/[0.05]':'')}>
+   <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-zinc-200 dark:border-zinc-800/80">
+    <div className="min-w-0">
+     <div className="flex items-baseline gap-1.5 flex-wrap">
+      <b className="text-sm">{title(s)}</b>
+      <span className="m text-[11px]">{tag(s)}</span>
+     </div>
+     <p className="m text-[11px] tabular-nums mt-0.5">
+      ĐK <b className="text-zinc-800 dark:text-zinc-200">{t.reg}</b> · Đạt <b className="text-emerald-600 dark:text-emerald-400">{t.ok}</b> TC · ĐTB <b className="text-indigo-600 dark:text-indigo-400">{f(t.gpa)}</b>
+     </p>
+    </div>
+    {(s.ord%10===3||s.ord>50)&&<button className="m hover:text-rose-500 transition-colors p-0.5" aria-label="Xóa học kỳ" title="Xóa học kỳ" onClick={()=>ask('Xóa '+tag(s)+'?'+(s.courses.length?' Các môn chỉ có trong kỳ này sẽ hiện lại ở cột Chưa chọn.':''),()=>removeSem(s),true)}><Trash2 size={14}/></button>}
+   </div>
+
+   {s.courses.map(c=>{
+    const matched=matchCourse(c);
+    const showWi=wf&&c.status!=='done'&&c.score==null;
+    return <div key={c.id} draggable onDragStart={e=>drag(e,{from:s.id,id:c.id})} onDragEnd={()=>setOver(null)}
+     className={'rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/70 hover:border-zinc-300 dark:hover:border-zinc-700 p-2 space-y-1.5 transition-all cursor-grab active:cursor-grabbing '+(semFiltering&&!matched?'opacity-25':'')+(semFiltering&&matched?' ring-1 ring-indigo-500/40':'')}>
+     <div className="flex items-start gap-1">
+      <GripVertical size={13} className="m shrink-0 mt-1 opacity-50"/>
+      <button type="button" className="text-left flex-1 min-w-0 group" onClick={()=>setModal({type:'grade',sid:s.id,c})}>
+       <div className="flex items-center justify-between gap-1.5">
+        <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400 group-hover:underline">{c.code}</span>
+        <span className="m text-[11px] tabular-nums shrink-0">{c.tc} TC{c.noGpa?' · K.GPA':''}</span>
+       </div>
+       <span className="block text-xs sm:text-[13px] font-medium leading-snug mt-0.5">{c.name}</span>
+       {c.note&&<span className="m block text-[11px] italic mt-0.5 line-clamp-2">{c.note}</span>}
+      </button>
+     </div>
+
+     <div className="flex flex-wrap items-center gap-1.5 pl-4">
+      <Badge v={eff(c,wf)} cfg={cfg}/>
+      <span className={'inline-block text-[10px] font-medium px-1.5 py-0.5 rounded border '+STATUS_STYLE[c.status]}>{STATUS[c.status]}</span>
+     </div>
+
+     {showWi&&<div className="pl-4">
+      <ScoreInput value={c.wi} placeholder="Điểm dự kiến (0–10)" className="i !py-1 !text-xs"
+       onCommit={val=>editCourses(s.id,cs=>cs.map(x=>x.id===c.id?{...x,wi:val}:x))}/>
+     </div>}
+
+     <div className="flex gap-1 pl-4">
+      {pick('Chuyển kỳ',to=>move(s.id,c.id,to),s.id)}
+      <button className="b !py-1 !px-2 text-zinc-500 hover:text-rose-500" aria-label="Bỏ khỏi học kỳ" title="Bỏ khỏi học kỳ (sẽ hiện lại ở cột Chưa chọn)"
+       onClick={()=>{
+        const stillOther=sems.some(x=>x.id!==s.id&&x.courses.some(y=>codeOf(y)===codeOf(c)));
+        ask('Bỏ '+c.code+' khỏi '+tag(s)+'? Điểm của lần học này sẽ bị xóa'+(stillOther?' (môn vẫn còn ở học kỳ khác).':' và môn sẽ hiện lại ở cột Chưa chọn.'),()=>removeCourseFromSem(s,c),true);
+       }}>
+       <Trash2 size={13}/>
+      </button>
+     </div>
+    </div>;
+   })}
+
+   {!s.courses.length&&<p className="m text-xs text-center border border-dashed border-zinc-300 dark:border-zinc-800 rounded-lg py-6 px-2">Kéo thả môn học vào đây</p>}
+   {semFiltering&&s.courses.length>0&&matchingCount===0&&<p className="m text-[11px] text-center italic py-1">Không có môn khớp bộ lọc</p>}
+  </div>;
+ };
+
+ const semTable=s=>{
+  const t=term(s,wf,cfg);
+  const showExtra=t.gpa!=null||t.ok>0;
+  const matchingCount=semFiltering?s.courses.filter(matchCourse).length:s.courses.length;
+  return <div key={s.id}
+   onDragOver={e=>{e.preventDefault();if(over!==s.id)setOver(s.id);}}
+   onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))setOver(null);}}
+   onDrop={e=>drop(e,s.id)}
+   className={'card overflow-hidden transition-colors '+(over===s.id?'!border-indigo-500 ring-2 ring-indigo-500/25':'')}>
+   <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111114]">
+    <div className="flex items-baseline gap-1.5 flex-wrap">
+     <b className="text-[15px] font-bold tracking-tight text-zinc-900 dark:text-zinc-100">{title(s)}</b>
+     <span className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">({tag(s)})</span>
+     {semFiltering&&s.courses.length>0&&<span className="ml-1 text-[11px] font-medium px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 tabular-nums">Khớp {matchingCount}/{s.courses.length}</span>}
+    </div>
+    <div className="flex items-center gap-3 text-xs sm:text-[13px] tabular-nums">
+     {showExtra&&<span className="m">Đạt: <b className="text-emerald-600 dark:text-emerald-400">{t.ok}</b> · ĐTB: <b className="text-indigo-600 dark:text-indigo-400">{f(t.gpa)}</b></span>}
+     <span className="text-zinc-500 dark:text-zinc-400">TC: <b className="text-zinc-900 dark:text-zinc-100 font-bold text-sm">{t.reg}</b></span>
+     {(s.ord%10===3||s.ord>50)&&<button className="m hover:text-rose-500 transition-colors p-0.5" aria-label="Xóa học kỳ" title="Xóa học kỳ" onClick={()=>ask('Xóa '+tag(s)+'?'+(s.courses.length?' Các môn chỉ có trong kỳ này sẽ hiện lại ở cột Chưa chọn.':''),()=>removeSem(s),true)}><Trash2 size={14}/></button>}
+    </div>
+   </div>
+   <div className="overflow-x-auto">
+    <table className="w-full text-left border-collapse">
+     <thead>
+      <tr className="bg-zinc-50/75 dark:bg-zinc-900/50 border-b border-zinc-200 dark:border-zinc-800 text-[12px] font-semibold text-zinc-500 dark:text-zinc-400">
+       <th className="py-2.5 pl-4 pr-3 w-32 whitespace-nowrap">Mã môn</th>
+       <th className="py-2.5 px-3 min-w-[200px]">Tên môn học</th>
+       <th className="py-2.5 px-3 w-14 text-center whitespace-nowrap">TC</th>
+       <th className="py-2.5 px-3 w-28 text-center whitespace-nowrap">Loại</th>
+       <th className="py-2.5 px-3 w-28 text-center whitespace-nowrap">Điểm HP</th>
+       <th className="py-2.5 px-3 w-32 text-center whitespace-nowrap">Tình trạng</th>
+       <th className="py-2.5 pl-2 pr-4 w-40 text-right whitespace-nowrap">Thao tác</th>
+      </tr>
+     </thead>
+     <tbody className="divide-y divide-zinc-200/80 dark:divide-zinc-800/80 text-[13.5px]">
+      {s.courses.map(c=>{
+       const v=eff(c,wf);
+       const matched=matchCourse(c);
+       const showWi=wf&&c.status!=='done'&&c.score==null;
+       const isTc=reqOf(c)==='tc';
+       const st=statusPill(c,wf,cfg);
+       const letterRow=v!=null?conv(v,cfg):null;
+       return <tr key={c.id} draggable onDragStart={e=>drag(e,{from:s.id,id:c.id})} onDragEnd={()=>setOver(null)}
+        className={'transition-colors cursor-grab active:cursor-grabbing hover:bg-zinc-50/90 dark:hover:bg-zinc-800/35 '+(semFiltering&&!matched?'opacity-25 ':'')+(semFiltering&&matched?'bg-indigo-500/[0.04]':'')}>
+        <td className="py-3.5 pl-4 pr-3 whitespace-nowrap">
+         <div className="flex items-center gap-1.5">
+          <GripVertical size={13} className="m opacity-35 shrink-0"/>
+          <span className="font-mono text-xs font-medium text-zinc-700 dark:text-zinc-300 tracking-tight">{c.code}</span>
+         </div>
+        </td>
+        <td className="py-3.5 px-3">
+         <button type="button" className="text-left group" onClick={()=>setModal({type:'grade',sid:s.id,c})}>
+          <span className="font-medium text-zinc-900 dark:text-zinc-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 group-hover:underline">{c.name}</span>
+          {c.noGpa&&<span className="ml-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 align-middle">K.GPA</span>}
+          {c.note&&<span className="block m text-[11px] italic mt-0.5 line-clamp-1">{c.note}</span>}
+         </button>
+        </td>
+        <td className="py-3.5 px-3 text-center tabular-nums font-medium text-zinc-700 dark:text-zinc-300">{c.tc}</td>
+        <td className="py-3.5 px-3 text-center whitespace-nowrap">
+         <button type="button" title="Bấm để đổi Bắt buộc / Tự chọn"
+          onClick={()=>sync(codeOf(c),{req:isTc?'bb':'tc'})}
+          className={'rounded-full px-3 py-0.5 text-[11.5px] font-semibold border transition-colors '+(isTc?'border-indigo-400/60 dark:border-indigo-500/45 text-indigo-700 dark:text-indigo-300 bg-indigo-500/5 hover:bg-indigo-500/15':'border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-900/60 hover:bg-zinc-100 dark:hover:bg-zinc-800')}>
+          {isTc?'Tự chọn':'Bắt buộc'}
+         </button>
+        </td>
+        <td className="py-3.5 px-3 text-center whitespace-nowrap tabular-nums">
+         {showWi?<ScoreInput value={c.wi} placeholder="0–10" className="i !py-1 !px-2 !text-xs text-center !w-20 mx-auto"
+           onCommit={val=>editCourses(s.id,cs=>cs.map(x=>x.id===c.id?{...x,wi:val}:x))}/>
+          :v!=null?<button type="button" onClick={()=>setModal({type:'grade',sid:s.id,c})} className={'font-semibold hover:underline '+scoreTone(v,cfg)} title={letterRow?v.toFixed(1)+' · '+letterRow[1]+' ('+letterRow[2].toFixed(1)+')':''}>
+           {v.toFixed(1)}{letterRow&&<span className="m text-[11px] font-normal ml-1">{letterRow[1]}</span>}
+          </button>
+          :<button type="button" onClick={()=>setModal({type:'grade',sid:s.id,c})} className="m font-medium hover:text-indigo-500" title="Bấm để nhập điểm">—</button>}
+        </td>
+        <td className="py-3.5 px-3 text-center whitespace-nowrap">
+         <button type="button" onClick={()=>setModal({type:'grade',sid:s.id,c})}
+          title="Bấm để sửa điểm / trạng thái"
+          className={'rounded-full px-3 py-1 text-[11.5px] font-semibold leading-none inline-flex items-center justify-center transition-opacity hover:opacity-90 '+st.cls}>
+          {st.label}
+         </button>
+        </td>
+        <td className="py-3.5 pl-2 pr-4 whitespace-nowrap">
+         <div className="flex items-center justify-end gap-1.5">
+          {pick('Chuyển kỳ',to=>move(s.id,c.id,to),s.id,'!w-auto max-w-[7.2rem]')}
+          <button type="button" className="m hover:text-rose-500 p-1 rounded transition-colors" aria-label="Bỏ khỏi học kỳ" title="Bỏ khỏi học kỳ (sẽ hiện lại ở cột Chưa chọn)"
+           onClick={()=>{
+            const stillOther=sems.some(x=>x.id!==s.id&&x.courses.some(y=>codeOf(y)===codeOf(c)));
+            ask('Bỏ '+c.code+' khỏi '+tag(s)+'? Điểm của lần học này sẽ bị xóa'+(stillOther?' (môn vẫn còn ở học kỳ khác).':' và môn sẽ hiện lại ở cột Chưa chọn.'),()=>removeCourseFromSem(s,c),true);
+           }}>
+           <Trash2 size={14}/>
+          </button>
+         </div>
+        </td>
+       </tr>;
+      })}
+      {!s.courses.length&&<tr>
+       <td colSpan={7} className="py-7 text-center m text-xs">Chưa có môn học. Kéo thả môn từ cột Chưa chọn vào bảng này hoặc chọn học kỳ ở bên trái.</td>
+      </tr>}
+     </tbody>
+    </table>
+   </div>
+   {semFiltering&&s.courses.length>0&&matchingCount===0&&<p className="m text-[11px] text-center italic py-2 border-t border-zinc-200/70 dark:border-zinc-800/70">Không có môn khớp bộ lọc trong học kỳ này</p>}
+  </div>;
+ };
+
+ const years=[...new Set(sems.map(s=>Math.floor(s.ord/10)))];
+
+ return <div className="max-w-[92rem] mx-auto px-3 sm:px-5 py-3 sm:py-4 space-y-4 pb-12">
+  {/* Header */}
+  <header className="flex flex-wrap gap-2 items-center">
+   <div className="mr-auto">
+    <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-indigo-600 dark:text-indigo-400">Sổ điểm UIT</h1>
+    <p className="m text-[11px] hidden sm:block">Lộ trình học 4 năm · Thang 10 chuẩn ĐHQG-HCM · Dưới {cfg.pass.toFixed(1)} rớt môn</p>
+   </div>
+   <button className="b" onClick={exportJson}><Download size={14}/><span className="hidden sm:inline">Export JSON</span></button>
+   <label className="b"><Upload size={14}/><span className="hidden sm:inline">Import JSON</span><input type="file" accept=".json" className="hidden" onChange={importJson}/></label>
+   <button className="b" aria-label="Cài đặt" title="Cài đặt quy chế" onClick={()=>setModal({type:'cfg'})}><Settings size={15}/></button>
+   <button className="b" aria-label="Đổi giao diện" title={dark?'Chuyển sang nền sáng':'Chuyển sang nền tối'} onClick={()=>setDark(!dark)}>{dark?<Sun size={15}/>:<Moon size={15}/>}</button>
+  </header>
+
+  {/* Dashboard Top: Compact 2-column grid */}
+  <section className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+   <div className="card p-4 sm:p-5 lg:col-span-5 flex flex-col justify-between gap-4">
+    <div className="flex items-start justify-between gap-3">
+     <div>
+      <p className="text-xs m font-medium uppercase tracking-wide">GPA tích lũy (Hệ 10){wf&&' · Giả lập'}</p>
+      <p className="text-5xl sm:text-6xl font-extrabold tabular-nums tracking-tight mt-0.5 leading-none">{f(cum.g10)}</p>
+      {wf&&<p className="text-amber-600 dark:text-amber-400 text-xs mt-1.5 font-medium tabular-nums">Thực tế hiện tại: {f(real.g10)}</p>}
+     </div>
+     <div className="text-right space-y-1">
+      <span className="inline-block rounded-lg px-2.5 py-1 text-xs sm:text-sm font-semibold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25">{rankOf(cum.g10,cfg)}</span>
+      <p className="m text-xs tabular-nums">Hệ 4: <b className="text-zinc-800 dark:text-zinc-200">{f(cum.g4)}</b>{cumConv&&<> · <b className="text-zinc-800 dark:text-zinc-200">{cumConv[1]}</b></>}</p>
+     </div>
+    </div>
+
+    {/* Goal progress */}
+    <div className="space-y-1">
+     <div className="flex justify-between text-xs">
+      <span className="m">Mục tiêu GPA <b className="text-zinc-800 dark:text-zinc-200 tabular-nums">{cfg.target.toFixed(2)}</b></span>
+      <span className="tabular-nums font-medium">{cum.g10==null?'Chưa có dữ liệu':+cum.g10.toFixed(2)>=cfg.target?<span className="text-emerald-600 dark:text-emerald-400">Đã đạt mục tiêu</span>:<span className="m">Thiếu {(cfg.target-cum.g10).toFixed(2)}</span>}</span>
+     </div>
+     <div className="relative h-2.5 rounded-full bg-zinc-200 dark:bg-zinc-800">
+      <div className="h-full rounded-full bg-indigo-500 transition-all" style={{width:Math.min(100,(cum.g10||0)*10)+'%'}}/>
+      <div className="absolute -top-0.5 h-3.5 w-0.5 bg-rose-500/70" style={{left:Math.min(99,cfg.pass*10)+'%'}} title={'Ngưỡng qua môn '+cfg.pass}/>
+      <div className="absolute -top-1 h-4 w-1 rounded bg-amber-400" style={{left:Math.min(99,cfg.target*10)+'%'}} title={'Mục tiêu '+cfg.target}/>
+     </div>
+     <div className="flex justify-between text-[10px] m tabular-nums"><span>0</span><span>Đạt {cfg.pass}</span><span>10</span></div>
+    </div>
+
+    {/* Credit progress */}
+    <div className="space-y-1">
+     <div className="flex justify-between text-xs">
+      <span className="m">Tín chỉ tích lũy</span>
+      <span className="tabular-nums"><b>{cum.tc} / {cfg.total}</b> <span className="m">({pct.toFixed(0)}%)</span></span>
+     </div>
+     <div className="h-2 rounded-full bg-zinc-200 dark:bg-zinc-800">
+      <div className="h-full rounded-full bg-emerald-500 transition-all" style={{width:pct+'%'}}/>
+     </div>
+    </div>
+
+    {/* Quick stats & Block pills */}
+    <div className="space-y-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+     <div className="grid grid-cols-4 gap-1.5 text-center">
+      <div className="rounded-lg bg-zinc-100/80 dark:bg-zinc-950/60 border border-zinc-200/80 dark:border-zinc-800/80 py-1.5"><p className="text-sm font-bold tabular-nums text-emerald-600 dark:text-emerald-400">{stats.passed}</p><p className="text-[10px] m">Đã qua</p></div>
+      <div className="rounded-lg bg-zinc-100/80 dark:bg-zinc-950/60 border border-zinc-200/80 dark:border-zinc-800/80 py-1.5"><p className="text-sm font-bold tabular-nums text-sky-600 dark:text-sky-400">{stats.studying}</p><p className="text-[10px] m">Đang học</p></div>
+      <div className="rounded-lg bg-zinc-100/80 dark:bg-zinc-950/60 border border-zinc-200/80 dark:border-zinc-800/80 py-1.5"><p className="text-sm font-bold tabular-nums text-rose-600 dark:text-rose-400">{cum.fail.length}</p><p className="text-[10px] m">Nợ môn</p></div>
+      <div className="rounded-lg bg-zinc-100/80 dark:bg-zinc-950/60 border border-zinc-200/80 dark:border-zinc-800/80 py-1.5"><p className="text-sm font-bold tabular-nums">{stats.scheduledTc}</p><p className="text-[10px] m">TC đã xếp</p></div>
+     </div>
+     <div className="flex flex-wrap gap-1.5">
+      {BLOCKS.map(bl=><span key={bl} className="text-[10px] px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 m tabular-nums">{bl}: <b className="text-zinc-800 dark:text-zinc-200">{cum.byBlock[bl]||0}</b> TC</span>)}
+     </div>
+    </div>
+   </div>
+
+   {/* Chart Card */}
+   <div className="card p-3 sm:p-4 lg:col-span-7 flex flex-col min-h-[17rem]">
+    <div className="flex items-center justify-between gap-2 mb-2 px-1">
+     <h2 className="text-xs font-semibold uppercase tracking-wide m">Biến động điểm qua các học kỳ</h2>
+     <div className="flex gap-3 text-[11px] m">
+      <span className="flex items-center gap-1"><span className="inline-block w-3 h-0.5 bg-amber-400"></span>Mục tiêu {cfg.target.toFixed(1)}</span>
+      <span className="flex items-center gap-1"><span className="inline-block w-3 h-0.5 bg-rose-500/70"></span>Đạt {cfg.pass.toFixed(1)}</span>
+     </div>
+    </div>
+    <div className="flex-1 min-h-[13.5rem]">
+     <ResponsiveContainer width="100%" height="100%">
+      <ComposedChart data={chart} margin={{top:8,right:12,left:-16,bottom:0}}>
+       <CartesianGrid strokeDasharray="3 3" stroke={dark?'#27272a':'#e4e4e7'}/>
+       <XAxis dataKey="name" fontSize={11} stroke={dark?'#3f3f46':'#d4d4d8'} tick={{fill:dark?'#a1a1aa':'#52525b'}}/>
+       <YAxis domain={[0,10]} ticks={[0,2,4,5,6,8,10]} fontSize={11} stroke={dark?'#3f3f46':'#d4d4d8'} tick={{fill:dark?'#a1a1aa':'#52525b'}}/>
+       <Tooltip cursor={{fill:'rgba(113,113,122,0.12)'}}
+        labelStyle={{color:dark?'#e4e4e7':'#18181b',fontWeight:600,marginBottom:4}}
+        contentStyle={{background:dark?'#18181b':'#fff',border:'1px solid '+(dark?'#3f3f46':'#e4e4e7'),borderRadius:8,fontSize:12}}/>
+       <Legend wrapperStyle={{fontSize:12,paddingTop:4}}/>
+       <ReferenceLine y={cfg.pass} stroke="#f43f5e" strokeOpacity={0.65} strokeDasharray="4 4"/>
+       <ReferenceLine y={cfg.target} stroke="#f59e0b" strokeDasharray="5 4"/>
+       <Bar dataKey="ĐTBHK" fill="#6366f1" radius={[4,4,0,0]} maxBarSize={42}/>
+       <Line type="monotone" dataKey="GPA tích lũy" stroke="#34d399" strokeWidth={2.5} dot={{r:3.5,fill:'#34d399'}} activeDot={{r:5}} connectNulls/>
+      </ComposedChart>
+     </ResponsiveContainer>
+    </div>
+   </div>
+  </section>
+
+  {/* Failed course alert */}
+  {cum.fail.length>0&&<div className="flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400 px-3.5 py-2.5 text-xs sm:text-sm">
+   <AlertTriangle size={17} className="shrink-0 mt-0.5"/>
+   <div className="space-y-0.5">
+    <p className="font-semibold">Còn {cum.fail.length} môn rớt (&lt; {cfg.pass.toFixed(1)}) chưa trả nợ:</p>
+    <p className="opacity-95">{cum.fail.map(c=>{const rt=stats.retakeMap[codeOf(c)];return c.code+' '+c.name+(rt?' (đã xếp học lại: '+rt+')':'');}).join(' · ')}{cum.fail.some(c=>!stats.retakeMap[codeOf(c)])&&<span className="block mt-0.5 text-[11px] opacity-80">Bấm vào thẻ môn bị rớt để xếp học lại ở học kỳ khác.</span>}</p>
+   </div>
+  </div>}
+
+  {/* Action toolbar */}
+  <div className="flex flex-wrap gap-2 items-center justify-between">
+   <div className="flex flex-wrap gap-2 items-center">
+    <button className="b" onClick={()=>setSide(!side)}>{side?'Ẩn':'Mở'} kho môn học</button>
+    <div className="inline-flex rounded-lg border border-zinc-200 dark:border-zinc-800 p-0.5 gap-0.5">
+     <button className={'b !border-0 !py-1 !px-2.5 text-xs '+(view==='table'?'p':'')} onClick={()=>setView('table')}><List size={13}/>Bảng CTĐT</button>
+     <button className={'b !border-0 !py-1 !px-2.5 text-xs '+(view==='grid'?'p':'')} onClick={()=>setView('grid')}><LayoutGrid size={13}/>Lưới 4 năm</button>
+     <button className={'b !border-0 !py-1 !px-2.5 text-xs '+(view==='kanban'?'p':'')} onClick={()=>setView('kanban')}>Kanban</button>
+    </div>
+    <label className={'b text-xs '+(wf?'border-amber-500/50 bg-amber-500/10 text-amber-600 dark:text-amber-400':'')}>
+     <input type="checkbox" checked={wf} onChange={e=>setWf(e.target.checked)}/>Giả lập điểm (What-if)
+    </label>
+   </div>
+   <div className="flex flex-wrap gap-2 items-center">
+    <select className="i !w-auto !py-1.5 !text-xs" value="" onChange={e=>{const ord=+e.target.value;if(ord)setSems(ss=>[...ss,{id:uid(),ord,courses:[]}].sort((a,b)=>a.ord-b.ord));}}>
+     <option value="">+ Thêm HK Hè / Năm 5</option>
+     {[13,23,33,43,51,52,53].filter(o=>!sems.some(s=>s.ord===o)).map(o=><option key={o} value={o}>{tag({ord:o})}</option>)}
+    </select>
+    {hasSample&&<button className="b text-xs" onClick={()=>ask('Xóa dữ liệu mẫu? Các môn bạn đã tự thêm, xếp lịch hoặc sửa điểm vẫn được giữ lại.',()=>setData(d=>{const ss=d.sems.map(s=>({...s,courses:s.courses.filter(c=>!c.s)})),used=new Set(ss.flatMap(s=>s.courses.map(codeOf)));return{...d,sems:ss,catalog:d.catalog.filter(c=>!c.s||used.has(codeOf(c)))};}),true)}>Xóa dữ liệu mẫu</button>}
+   </div>
+  </div>
+
+  {/* Filter bar for the 8 semesters */}
+  <div className="flex flex-wrap gap-2 items-center">
+   <div className="relative w-full sm:w-64">
+    <Search size={14} className="m absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"/>
+    <input className="i !pl-8 !py-1.5 !text-xs" placeholder="Tìm môn trong 8 học kỳ..." value={semQ} onChange={e=>setSemQ(e.target.value)}/>
+    {semQ&&<button className="m absolute right-2 top-1/2 -translate-y-1/2 hover:text-zinc-200" onClick={()=>setSemQ('')} aria-label="Xóa tìm kiếm"><X size={13}/></button>}
+   </div>
+   <div className="flex flex-wrap gap-1.5">
+    {[['all','Tất cả'],['plan','Chưa học'],['study','Đang học'],['fail','Rớt môn'],['improve','Cần cải thiện (<7.0)'],['ungraded','Chưa có điểm']].map(([k,label])=>
+     <button key={k} className={'b !py-1 !px-2.5 text-xs '+(semFlt===k?'p':'')} onClick={()=>setSemFlt(k)}>{label}</button>
+    )}
+   </div>
+  </div>
+
+  {/* Main 2-column Workspace */}
+  <div className="flex flex-col lg:flex-row gap-3 items-start">
+   {/* Sidebar: Course Catalog */}
+   {side&&<aside className="card p-2.5 space-y-2.5 w-full lg:w-72 shrink-0 max-h-[65vh] lg:max-h-[calc(100vh-1rem)] overflow-y-auto lg:sticky lg:top-2">
+    <div className="flex items-center justify-between gap-2">
+     <b className="text-sm">{flt==='yes'?'Môn đã chọn':'Môn chưa chọn'}</b>
+     <span className="m text-[11px] tabular-nums">Còn {unplacedCount}/{catalog.length}</span>
+    </div>
+    <div className="grid grid-cols-2 gap-1.5">
+     <button className="b p text-xs !px-2" onClick={()=>setModal({type:'bulk'})}><FileText size={13}/>Dán từ web</button>
+     <button className="b text-xs !px-2" onClick={()=>setModal({type:'cat',c:{id:'',code:'',name:'',tc:4,block:BLOCKS[0],req:'bb',noGpa:false}})}><Plus size={13}/>Thêm môn</button>
+    </div>
+    <div className="grid grid-cols-2 rounded-lg border border-zinc-200 dark:border-zinc-800 p-0.5 gap-0.5 text-xs">
+     {[['no','Chưa chọn',unplacedCount],['yes','Đã chọn',placedCount]].map(([k,label,cnt])=>
+      <button key={k} type="button" onClick={()=>setFlt(k)}
+       className={'rounded-md py-1 px-1.5 font-medium tabular-nums transition-colors '+(flt===k?'bg-indigo-600 text-indigo-50':'m hover:bg-zinc-100 dark:hover:bg-zinc-800/80')}>
+       {label} ({cnt})
+      </button>
+     )}
+    </div>
+    <div className="relative">
+     <Search size={13} className="m absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"/>
+     <input className="i !pl-7 !pr-7 !py-1.5 !text-xs" placeholder="Tìm mã hoặc tên môn" value={q} onChange={e=>setQ(e.target.value)}/>
+     {q&&<button className="m absolute right-2 top-1/2 -translate-y-1/2 hover:text-zinc-200" onClick={()=>setQ('')} aria-label="Xóa tìm kiếm"><X size={12}/></button>}
+    </div>
+    {q.trim()&&<div className="flex items-center justify-between gap-2 text-[11px] rounded-md bg-indigo-500/10 border border-indigo-500/20 px-2 py-1">
+     <span className="m tabular-nums">Đang lọc: <b className="text-zinc-900 dark:text-zinc-100">{list.length}/{activePool.length}</b> môn</span>
+     <button type="button" className="text-indigo-600 dark:text-indigo-400 font-medium hover:underline" onClick={()=>setQ('')}>Hiện tất cả</button>
+    </div>}
+    <div className="space-y-1.5">
+     {list.map(c=>{
+      const key=codeOf(c);
+      const placedIn=placed.get(key);
+      const isBack=flt!=='yes'&&recentBack.codes.includes(key);
+      return <div key={c.id} draggable onDragStart={e=>drag(e,{cat:c.id})} onDragEnd={()=>setOver(null)}
+       className={'rounded-lg border p-2 space-y-1.5 cursor-grab active:cursor-grabbing transition-all '+(isBack?'border-emerald-500/70 bg-emerald-500/10 ring-2 ring-emerald-500/30':'border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/70 hover:border-zinc-300 dark:hover:border-zinc-700')}>
+       <div className="flex items-start gap-1">
+        <GripVertical size={13} className="m shrink-0 mt-0.5 opacity-50"/>
+        <div className="flex-1 min-w-0">
+         <div className="flex items-start justify-between gap-1">
+          <p className="text-xs leading-snug"><b className="text-indigo-600 dark:text-indigo-400">{c.code}</b> {c.name}</p>
+          {isBack&&<span className="shrink-0 text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">{recentBack.label||'Mới trả về'}</span>}
+         </div>
+         <p className="m text-[11px] tabular-nums mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5">
+          <span>{c.tc} TC · {c.block}</span>
+          <span className={reqOf(c)==='tc'?'text-indigo-500 dark:text-indigo-400 font-medium':'text-zinc-600 dark:text-zinc-300 font-medium'}>· {reqOf(c)==='tc'?'Tự chọn':'Bắt buộc'}</span>
+          {c.noGpa&&<span>· K.GPA</span>}
+          {!placedIn&&c.status==='study'&&<span className="px-1.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-400 font-semibold text-[10px]">Đang học</span>}
+         </p>
+        </div>
+        <button className="m hover:text-indigo-500 p-0.5" aria-label="Sửa" title="Sửa môn" onClick={()=>setModal({type:'cat',c})}><Pencil size={12}/></button>
+        <button className="m hover:text-rose-500 p-0.5" aria-label="Xóa" title="Xóa khỏi kho" onClick={()=>ask('Xóa '+c.code+' khỏi kho môn học?'+(placedIn?' Các bản đã xếp trong học kỳ vẫn giữ nguyên.':''),()=>setData(d=>({...d,catalog:d.catalog.filter(x=>x.id!==c.id)})),true)}><Trash2 size={12}/></button>
+       </div>
+       {placedIn&&<p className="text-[10.5px] pl-4 text-emerald-600 dark:text-emerald-400">Đã xếp: {placedIn.join(', ')}</p>}
+       <div className="pl-4">{pick(placedIn?'+ Xếp học lại / cải thiện':'+ Chọn học kỳ',sid=>place(c.id,sid))}</div>
+      </div>;
+     })}
+     {!list.length&&<div className="m text-xs text-center py-4 space-y-1.5">
+      {catalog.length===0?<p>Kho môn học đang trống. Hãy dán danh sách hoặc thêm môn mới.</p>
+       :q.trim()?<><p>Không tìm thấy môn khớp "{q.trim()}" trong mục này.</p>
+        <button type="button" className="b !py-1 !px-2 text-[11px] mt-1" onClick={()=>setQ('')}>Xóa từ khóa tìm kiếm</button></>
+       :flt!=='yes'?<><p className="text-emerald-600 dark:text-emerald-400 font-medium">Đã chọn xong tất cả môn!</p>
+        <p className="text-[11px]">Xóa môn ở bất kỳ học kỳ nào sẽ tự hiện lại ở cột Chưa chọn này.</p>
+        <button type="button" className="b !py-1 !px-2 text-[11px] mt-1" onClick={()=>setFlt('yes')}>Xem {placedCount} môn đã chọn</button></>
+       :<p>Chưa có môn nào được chọn vào học kỳ.</p>}
+     </div>}
+    </div>
+   </aside>}
+
+   {/* 8 Semester Columns */}
+   <main className="flex-1 min-w-0 w-full">
+    {view==='kanban'?<div className="flex gap-3 overflow-x-auto pb-3 items-start">
+     {sems.map(s=>column(s,'w-72 shrink-0'))}
+    </div>:<div className="space-y-4">
+     {years.map(y=>{
+      const ySems=sems.filter(s=>Math.floor(s.ord/10)===y);
+      const isCol=!!collapsedYears[y];
+      const yTc=ySems.reduce((a,s)=>a+term(s,wf,cfg).reg,0);
+      const bodyCls=view==='table'?'space-y-4':(ySems.length>=3?'grid gap-3 md:grid-cols-2 xl:grid-cols-3 items-start':'grid gap-3 md:grid-cols-2 items-start');
+      return <section key={y} className="space-y-2.5">
+       <button type="button" onClick={()=>setCollapsedYears(p=>({...p,[y]:!p[y]}))} className="flex items-center gap-2 text-left group w-full">
+        {isCol?<ChevronDown size={16} className="m"/>:<ChevronUp size={16} className="m"/>}
+        <h2 className="font-bold text-sm sm:text-base group-hover:text-indigo-500 transition-colors">Năm {y}</h2>
+        <span className="m text-xs tabular-nums">({ySems.length} học kỳ · {yTc} TC)</span>
+       </button>
+       {!isCol&&<div className={bodyCls}>{ySems.map(s=>view==='table'?semTable(s):column(s))}</div>}
+      </section>;
+     })}
+    </div>}
+   </main>
+  </div>
+
+  {/* Toast notification */}
+  {msg&&<div className="fixed bottom-4 right-4 z-40 max-w-sm flex items-center gap-2.5 rounded-xl border border-indigo-500/30 bg-white dark:bg-zinc-900 shadow-2xl px-3.5 py-2.5 text-xs sm:text-sm">
+   <span className="flex-1">{msg}</span>
+   {!side&&msg.includes('Chưa chọn')&&<button type="button" className="text-indigo-600 dark:text-indigo-400 font-semibold whitespace-nowrap hover:underline" onClick={()=>{setSide(true);setFlt('no');}}>Mở kho</button>}
+   <button className="m hover:text-zinc-200" onClick={()=>setMsg('')} aria-label="Đóng thông báo"><X size={14}/></button>
+  </div>}
+
+  {/* Modals */}
+  {modal?.type==='grade'&&<Modal title="Điểm và trạng thái môn học" close={close}>
+   <CourseForm init={modal.c} cfg={cfg}
+    retakeSems={sems.filter(s=>s.id!==modal.sid&&!s.courses.some(x=>codeOf(x)===codeOf(modal.c)))}
+    onRetake={sid=>scheduleRetake(modal.c,sid)}
+    save={(c,syncMeta)=>{
+     editCourses(modal.sid,cs=>cs.map(x=>x.id===c.id?c:x));
+     const patch=syncMeta?{name:c.name,tc:c.tc,block:c.block,req:reqOf(c),noGpa:c.noGpa}:{noGpa:c.noGpa};
+     sync(codeOf(c),patch);
+     flash('Đã lưu '+c.code+'.');
+     close();
+    }}/>
+  </Modal>}
+
+  {modal?.type==='cat'&&<Modal title={modal.c.id?'Sửa môn trong kho':'Thêm môn vào kho'} close={close}>
+   <CatForm init={modal.c} codes={allCodes} save={c=>{
+    if(modal.c.id){const {id,...info}=c;sync(codeOf(modal.c),info);flash('Đã cập nhật '+c.code+'.');}
+    else{
+     const added={...c,id:uid()};
+     setData(d=>({...d,catalog:[...d.catalog,added]}));
+     revealInUnplaced([added],'Mới thêm');
+     flash('Đã thêm '+c.code+' vào cột Chưa chọn.');
+    }
+    close();
+   }}/>
+  </Modal>}
+
+  {modal?.type==='bulk'&&<Modal title="Thêm nhanh môn học từ web trường" close={close} wide>
+   <Bulk codes={allCodes} placedCodes={placedCodes} save={rows=>{
+    setData(d=>({...d,catalog:[...d.catalog,...rows]}));
+    revealInUnplaced(rows,'Mới thêm');
+    flash('Đã thêm '+rows.length+' môn vào cột Chưa chọn.');
+    close();
+   }}/>
+  </Modal>}
+
+  {modal?.type==='cfg'&&<Modal title="Cài đặt quy chế tính điểm" close={close}>
+   <SettingsForm cfg={cfg} save={c=>{setData(d=>({...d,cfg:c}));flash('Đã lưu cài đặt.');close();}}
+    onResetAll={()=>ask('Xóa toàn bộ môn học, điểm số và lịch học để bắt đầu trống hoàn toàn?',()=>{
+     setData(d=>({...d,sems:blank(),catalog:[]}));
+     setFlt('no');setQ('');
+     flash('Đã xóa toàn bộ dữ liệu.');
+    },true)}/>
+  </Modal>}
+
+  {modal?.type==='ask'&&<Modal title="Xác nhận" close={close}>
+   <p className="text-sm leading-relaxed">{modal.text}</p>
+   <div className="flex justify-end gap-2 pt-2">
+    <button className="b" onClick={close}>Hủy</button>
+    <button className={'b '+(modal.danger?'d':'p')} onClick={()=>{modal.yes();close();}}>Đồng ý</button>
+   </div>
+  </Modal>}
+ </div>;
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
