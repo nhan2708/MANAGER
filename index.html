@@ -54,7 +54,7 @@ input[type=checkbox]{accent-color:#6366f1;cursor:pointer}
 <script type="text/babel" data-presets="react">
 const {useState,useEffect,useRef,useMemo}=React;
 const {ResponsiveContainer,ComposedChart,Bar,Line,XAxis,YAxis,Tooltip,Legend,CartesianGrid,ReferenceLine}=Recharts;
-const {Moon,Sun,Settings,Download,Upload,Plus,Pencil,Trash2,ChevronDown,ChevronUp,AlertTriangle,Search,X,GripVertical,LayoutGrid,List,FileText,RotateCcw,Check}=LucideReact;
+const {Moon,Sun,Settings,Download,Upload,Plus,Trash2,ChevronDown,ChevronUp,AlertTriangle,Search,X,GripVertical,LayoutGrid,List,FileText,RotateCcw,Check}=LucideReact;
 
 const KEY='uit-so-diem-v3';
 const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3);
@@ -388,14 +388,14 @@ function ScoreInput({value,onCommit,placeholder='Điểm dự kiến',className=
  />;
 }
 
-function Modal({title:modalTitle,close,wide,children}){
+function Modal({title:modalTitle,close,wide,compact,children}){
  useEffect(()=>{
   const onKey=e=>{if(e.key==='Escape')close();};
   window.addEventListener('keydown',onKey);
   return()=>window.removeEventListener('keydown',onKey);
  },[close]);
  return <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-3" onMouseDown={e=>{if(e.target===e.currentTarget)close();}}>
-  <div className={'card w-full '+(wide?'max-w-3xl':'max-w-xl')+' max-h-[90vh] flex flex-col shadow-2xl'}>
+  <div className={'card w-full '+(wide?'max-w-3xl':compact?'max-w-xs':'max-w-xl')+' max-h-[90vh] flex flex-col shadow-2xl'}>
    <div className="flex justify-between items-center gap-2 px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 shrink-0">
     <h2 className="font-semibold text-base">{modalTitle}</h2>
     <button className="b !p-1.5" aria-label="Đóng" onClick={close}><X size={16}/></button>
@@ -407,147 +407,35 @@ function Modal({title:modalTitle,close,wide,children}){
 
 const L=({t,children})=><label className="block text-xs sm:text-sm space-y-1"><span className="m block">{t}</span>{children}</label>;
 
-function CourseForm({init,save,cfg,retakeSems=[],onRetake}){
- const [c,set]=useState({...init,req:reqOf(init),score:init.score==null?'':String(init.score)});
- const [calc,setCalc]=useState(!!init.comp);
- const [cp,setCp]=useState(init.comp?{v:[...init.comp.v],w:[...init.comp.w]}:{v:['','','',''],w:[10,20,20,50]});
- const [editMeta,setEditMeta]=useState(false);
+function ScoreForm({init,save}){
+ const [val,setVal]=useState(init.score==null?'':String(init.score));
  const [err,setErr]=useState('');
- const up=(k,v)=>set(prev=>({...prev,[k]:v}));
- const wNums=cp.w.map(x=>x===''?0:Number(x));
- const sum=wNums.reduce((a,b)=>a+b,0);
- const wValid=Math.abs(sum-100)<0.01&&wNums.every(w=>Number.isFinite(w)&&w>=0);
- const allFilled=wValid&&wNums.every((w,i)=>w===0||(cp.v[i]!==''&&toNum(cp.v[i])!=null&&toNum(cp.v[i])>=0&&toNum(cp.v[i])<=10));
- const result=allFilled?r1(wNums.reduce((a,w,i)=>a+(w?toNum(cp.v[i])*w/100:0),0)):null;
-
- // Reverse calculator for CK (final exam) when QT, TH, GK are filled and CK is empty
- const ckNeeded=useMemo(()=>{
-  if(!calc||!wValid||wNums[3]<=0||cp.v[3]!=='')return null;
-  const first3Ok=[0,1,2].every(i=>wNums[i]===0||(cp.v[i]!==''&&toNum(cp.v[i])!=null&&toNum(cp.v[i])>=0&&toNum(cp.v[i])<=10));
-  if(!first3Ok)return null;
-  const partial=[0,1,2].reduce((a,i)=>a+(wNums[i]?toNum(cp.v[i])*wNums[i]/100:0),0);
-  const need=t=>(t-partial)/(wNums[3]/100);
-  return[cfg.pass,7,8,9].filter((t,i,arr)=>i===0||t>cfg.pass).map(t=>({t,req:need(t)}));
- },[calc,wValid,cp,cfg.pass]);
-
- const graded=c.status==='done'||c.status==='retake';
- const anyCompInput=cp.v.some(x=>x!=='');
-
  const submit=()=>{
   setErr('');
-  if(!c.name.trim())return setErr('Tên môn học không được để trống.');
-  const tc=Number(c.tc);
-  if(!Number.isFinite(tc)||tc<0||tc>20)return setErr('Số tín chỉ phải từ 0 đến 20.');
-  let score=null;
-  if(graded){
-   if(calc){
-    if(c.status==='done'||anyCompInput){
-     if(result==null)return setErr('Tổng tỷ trọng phải bằng 100% và các cột có tỷ trọng > 0% cần điểm từ 0 đến 10.');
-     score=result;
-    }
-   }else{
-    if(c.score!==''){
-     const n=toNum(c.score);
-     if(n==null||n<0||n>10)return setErr('Điểm tổng kết phải từ 0 đến 10.');
-     score=r1(n);
-    }else if(c.status==='done'){
-     return setErr('Trạng thái "Đã có điểm" cần nhập điểm tổng kết (hoặc chuyển sang "Đang học" / "Dự kiến").');
-    }
-   }
+  const s=val.trim();
+  if(s===''){
+   save({score:null,status:init.status==='retake'?'retake':'plan',comp:null});
+   return;
   }
-  save({
-   ...c,
-   code:c.code.trim().toUpperCase(),
-   name:c.name.trim(),
-   tc,
-   score,
-   comp:graded&&calc?{v:cp.v.map(String),w:wNums}:null,
-   s:0
-  },editMeta);
+  const n=toNum(s);
+  if(n==null||n<0||n>10)return setErr('Nhập điểm từ 0 đến 10.');
+  save({score:r1(n),status:init.status==='retake'?'retake':'done',comp:null});
  };
-
- const directNum=c.score===''?null:toNum(c.score);
- const directPreview=directNum!=null&&directNum>=0&&directNum<=10?r1(directNum):null;
-
  return <div className="space-y-3">
-  <div className="flex items-start justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-zinc-800">
-   <div>
-    <p className="font-semibold text-sm sm:text-base">{c.code} — {c.name}</p>
-    <p className="m text-xs">{c.tc} TC · {c.block}{c.noGpa?' · Không tính GPA':''}</p>
-   </div>
-   <button type="button" className="b !py-1 !px-2 text-xs" onClick={()=>setEditMeta(!editMeta)}><Pencil size={12}/>{editMeta?'Ẩn':'Sửa thông tin'}</button>
-  </div>
-
-  {editMeta&&<div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2.5 rounded-lg bg-zinc-100/70 dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800">
-   <div className="sm:col-span-3"><L t="Tên môn học"><input className="i" value={c.name} onChange={e=>up('name',e.target.value)}/></L></div>
-   <L t="Số tín chỉ"><input className="i tabular-nums" type="number" min="0" max="20" step="1" value={c.tc} onChange={e=>up('tc',e.target.value)}/></L>
-   <L t="Khối kiến thức"><select className="i" value={c.block} onChange={e=>up('block',e.target.value)}>{BLOCKS.map(x=><option key={x}>{x}</option>)}</select></L>
-   <L t="Loại môn"><select className="i" value={c.req} onChange={e=>up('req',e.target.value)}><option value="bb">Bắt buộc</option><option value="tc">Tự chọn</option></select></L>
-   <p className="sm:col-span-3 m text-[11px]">Thay đổi tên / số tín chỉ / khối / loại môn sẽ đồng bộ với Kho môn học và các lần học cùng mã {c.code}.</p>
-  </div>}
-
-  <L t="Trạng thái">
-   <select className="i" value={c.status} onChange={e=>up('status',e.target.value)}>
-    {Object.entries(STATUS).map(([k,v])=><option key={k} value={k}>{v}</option>)}
-   </select>
+  <L t="Điểm (hệ 10)">
+   <input className="i tabular-nums" type="text" inputMode="decimal" autoFocus
+    placeholder="0–10" value={val}
+    onChange={e=>{
+     const s=e.target.value;
+     if(s!==''&&!/^\d{0,2}([.,]\d{0,2})?$/.test(s))return;
+     setVal(s);
+     if(err)setErr('');
+    }}
+    onKeyDown={e=>{if(e.key==='Enter')submit();}}/>
   </L>
-
-  <label className="flex items-center gap-2 text-sm cursor-pointer">
-   <input type="checkbox" checked={c.noGpa} onChange={e=>up('noGpa',e.target.checked)}/>
-   <span>Không tính vào GPA (GDTC, GDQP-AN, Anh văn tăng cường...)</span>
-  </label>
-
-  {graded&&<div className="space-y-3 pt-1">
-   <label className="flex items-center gap-2 text-sm cursor-pointer">
-    <input type="checkbox" checked={calc} onChange={e=>setCalc(e.target.checked)}/>
-    <span>Tính từ 4 cột điểm thành phần (QT, TH, GK, CK)</span>
-   </label>
-
-   {calc?<div className="space-y-2.5 p-3 rounded-lg bg-zinc-100/70 dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800">
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-     {['QT','TH','GK','CK'].map((n,i)=><div key={n} className="space-y-1.5">
-      <L t={'Điểm '+n}>
-       <input className="i tabular-nums" type="number" min="0" max="10" step="0.1" placeholder="0–10" value={cp.v[i]} onChange={e=>setCp({...cp,v:cp.v.map((x,j)=>j===i?e.target.value:x)})}/>
-      </L>
-      <L t="Tỷ trọng %">
-       <input className="i tabular-nums" type="number" min="0" max="100" step="5" value={cp.w[i]} onChange={e=>setCp({...cp,w:cp.w.map((x,j)=>j===i?e.target.value:x)})}/>
-      </L>
-     </div>)}
-    </div>
-    <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm pt-1 border-t border-zinc-200 dark:border-zinc-800">
-     <span>Tổng tỷ trọng: <b className={'tabular-nums '+(wValid?'text-emerald-600 dark:text-emerald-400':'text-rose-500')}>{+sum.toFixed(1)}%</b></span>
-     <span className="flex items-center gap-1.5">Tổng kết: <Badge v={result} cfg={cfg}/></span>
-    </div>
-    {ckNeeded&&<div className="text-xs rounded-md bg-indigo-500/10 border border-indigo-500/20 p-2 space-y-1">
-     <p className="font-semibold text-indigo-600 dark:text-indigo-400">Tính ngược điểm Cuối kỳ (CK) cần tối thiểu:</p>
-     <div className="flex flex-wrap gap-x-3 gap-y-1 tabular-nums">
-      {ckNeeded.map(({t,req})=><span key={t} className={req>10?'text-rose-500':req<=0?'text-emerald-600 dark:text-emerald-400':''}>
-       Đạt {t.toFixed(1)}: <b>{req<=0?'Đã đủ':req>10?'>10 (không thể)':req.toFixed(2)}</b>
-      </span>)}
-     </div>
-    </div>}
-    {c.status==='retake'&&!anyCompInput&&<p className="m text-xs">Có thể lưu trạng thái "Học lại / Cải thiện" trước khi có điểm.</p>}
-   </div>:<div className="space-y-1.5">
-    <L t={'Điểm tổng kết (hệ 10)'+(c.status==='retake'?' — bỏ trống nếu chưa thi':'')}>
-     <input className="i tabular-nums" type="number" min="0" max="10" step="0.1" placeholder="VD: 7.5" value={c.score} onChange={e=>up('score',e.target.value)}/>
-    </L>
-    {directPreview!=null&&<div className="flex items-center gap-2 text-xs"><span className="m">Xem trước:</span><Badge v={directPreview} cfg={cfg}/></div>}
-   </div>}
-  </div>}
-
-  <L t="Ghi chú (lịch thi, giảng viên, phòng máy...)">
-   <textarea className="i min-h-[68px]" placeholder="VD: Thầy Nam, phòng E3.2, thi cuối kỳ thứ 5..." value={c.note} onChange={e=>up('note',e.target.value)}/>
-  </L>
-  {onRetake&&retakeSems.length>0&&<div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-zinc-100/70 dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800">
-   <span className="text-xs m">Muốn học lại / cải thiện môn này ở kỳ khác?</span>
-   <select className="i !w-auto !py-1 !px-2 text-xs" aria-label="Xếp học lại hoặc cải thiện" value="" onChange={e=>{if(e.target.value)onRetake(e.target.value);}}>
-    <option value="">+ Chọn học kỳ học lại</option>
-    {retakeSems.map(s=><option key={s.id} value={s.id}>{tag(s)}</option>)}
-   </select>
-  </div>}
-  {err&&<p className="text-rose-600 dark:text-rose-400 text-xs sm:text-sm bg-rose-500/10 border border-rose-500/25 rounded-lg p-2">{err}</p>}
-  <div className="flex justify-end gap-2 pt-1">
-   <button className="b p" onClick={submit}><Check size={15}/>Lưu môn học</button>
+  {err&&<p className="text-rose-600 dark:text-rose-400 text-xs">{err}</p>}
+  <div className="flex justify-end">
+   <button className="b p" onClick={submit}><Check size={15}/>Lưu điểm</button>
   </div>
  </div>;
 }
@@ -605,12 +493,11 @@ function SettingsForm({cfg,save,onResetAll}){
 function CatForm({init,codes,save}){
  const [c,set]=useState({...init,req:reqOf(init),tc:String(init.tc)}),[err,setErr]=useState('');
  const up=(k,v)=>set({...c,[k]:v});
- const origCode=(init.code||'').trim().toUpperCase();
  const submit=()=>{
   const code=c.code.trim().toUpperCase();
   const tc=Number(c.tc);
   if(!code||!c.name.trim())return setErr('Nhập mã môn và tên môn.');
-  if(codes.includes(code)&&code!==origCode)return setErr('Mã môn này đã tồn tại (trong kho hoặc đã xếp ở học kỳ).');
+  if(codes.includes(code))return setErr('Mã môn này đã tồn tại (trong kho hoặc đã xếp ở học kỳ).');
   if(!Number.isFinite(tc)||tc<0||tc>20)return setErr('Số tín chỉ phải từ 0 đến 20.');
   save({...c,code,name:c.name.trim(),tc,s:0});
  };
@@ -848,12 +735,6 @@ function App(){
    flash('Đã xóa '+tag(s)+'.');
   }
  };
- const scheduleRetake=(c,sid)=>{
-  const target=sems.find(x=>x.id===sid);if(!target)return;
-  if(has(sid,c))return flash(c.code+' đã có trong '+tag(target)+'.');
-  editCourses(sid,cs=>[...cs,{...c,id:uid(),status:'retake',score:null,wi:null,comp:null,note:'',s:0}]);
-  flash('Đã xếp học lại / cải thiện '+c.code+' vào '+tag(target)+'.');
- };
  const move=(from,id,to)=>{
   const c=sems.find(s=>s.id===from)?.courses.find(x=>x.id===id);
   if(!c||from===to)return;
@@ -873,10 +754,6 @@ function App(){
    d.cat?place(d.cat,sid):move(d.from,d.id,sid);
   }catch(x){}
  };
- const sync=(old,info)=>setData(d=>{
-  const f1=c=>codeOf(c)===old?{...c,...info}:c;
-  return{...d,catalog:d.catalog.map(f1),sems:d.sems.map(s=>({...s,courses:s.courses.map(f1)}))};
- });
 
  const cum=useMemo(()=>cumulative(sems,wf,cfg),[sems,wf,cfg]);
  const real=useMemo(()=>cumulative(sems,false,cfg),[sems,cfg]);
@@ -993,7 +870,7 @@ function App(){
      className={'rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/70 hover:border-zinc-300 dark:hover:border-zinc-700 p-2 space-y-1.5 transition-all cursor-grab active:cursor-grabbing '+(semFiltering&&!matched?'opacity-25':'')+(semFiltering&&matched?' ring-1 ring-indigo-500/40':'')}>
      <div className="flex items-start gap-1">
       <GripVertical size={13} className="m shrink-0 mt-1 opacity-50"/>
-      <button type="button" className="text-left flex-1 min-w-0 group" onClick={()=>setModal({type:'grade',sid:s.id,c})}>
+      <button type="button" title="Bấm để nhập điểm" className="text-left flex-1 min-w-0 group" onClick={()=>setModal({type:'grade',sid:s.id,c})}>
        <div className="flex items-center justify-between gap-1.5">
         <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400 group-hover:underline">{c.code}</span>
         <span className="m text-[11px] tabular-nums shrink-0">{c.tc} TC{c.noGpa?' · K.GPA':''}</span>
@@ -1004,7 +881,7 @@ function App(){
      </div>
 
      <div className="flex flex-wrap items-center gap-1.5 pl-4">
-      <Badge v={eff(c,wf)} cfg={cfg}/>
+      <button type="button" title="Bấm để nhập điểm" onClick={()=>setModal({type:'grade',sid:s.id,c})} className="hover:opacity-80 transition-opacity"><Badge v={eff(c,wf)} cfg={cfg}/></button>
       <span className={'inline-block text-[10px] font-medium px-1.5 py-0.5 rounded border '+STATUS_STYLE[c.status]}>{STATUS[c.status]}</span>
      </div>
 
@@ -1080,19 +957,17 @@ function App(){
          </div>
         </td>
         <td className="py-3.5 px-3">
-         <button type="button" className="text-left group" onClick={()=>setModal({type:'grade',sid:s.id,c})}>
-          <span className="font-medium text-zinc-900 dark:text-zinc-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 group-hover:underline">{c.name}</span>
+         <div className="text-left">
+          <span className="font-medium text-zinc-900 dark:text-zinc-100">{c.name}</span>
           {c.noGpa&&<span className="ml-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 align-middle">K.GPA</span>}
           {c.note&&<span className="block m text-[11px] italic mt-0.5 line-clamp-1">{c.note}</span>}
-         </button>
+         </div>
         </td>
         <td className="py-3.5 px-3 text-center tabular-nums font-medium text-zinc-700 dark:text-zinc-300">{c.tc}</td>
         <td className="py-3.5 px-3 text-center whitespace-nowrap">
-         <button type="button" title="Bấm để đổi Bắt buộc / Tự chọn"
-          onClick={()=>sync(codeOf(c),{req:isTc?'bb':'tc'})}
-          className={'rounded-full px-3 py-0.5 text-[11.5px] font-semibold border transition-colors '+(isTc?'border-indigo-400/60 dark:border-indigo-500/45 text-indigo-700 dark:text-indigo-300 bg-indigo-500/5 hover:bg-indigo-500/15':'border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-900/60 hover:bg-zinc-100 dark:hover:bg-zinc-800')}>
+         <span className={'inline-block rounded-full px-3 py-0.5 text-[11.5px] font-semibold border '+(isTc?'border-indigo-400/60 dark:border-indigo-500/45 text-indigo-700 dark:text-indigo-300 bg-indigo-500/5':'border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-900/60')}>
           {isTc?'Tự chọn':'Bắt buộc'}
-         </button>
+         </span>
         </td>
         <td className="py-3.5 px-3 text-center whitespace-nowrap tabular-nums">
          {showWi?<ScoreInput value={c.wi} placeholder="0–10" className="i !py-1 !px-2 !text-xs text-center !w-20 mx-auto"
@@ -1100,7 +975,7 @@ function App(){
           :v!=null?<button type="button" onClick={()=>setModal({type:'grade',sid:s.id,c})} className={'font-semibold hover:underline '+scoreTone(v,cfg)} title={letterRow?v.toFixed(1)+' · '+letterRow[1]+' ('+letterRow[2].toFixed(1)+')':''}>
            {v.toFixed(1)}{letterRow&&<span className="m text-[11px] font-normal ml-1">{letterRow[1]}</span>}
           </button>
-          :<button type="button" onClick={()=>setModal({type:'grade',sid:s.id,c})} className="m font-medium hover:text-indigo-500" title="Bấm để nhập điểm">—</button>}
+          :<button type="button" onClick={()=>setModal({type:'grade',sid:s.id,c})} className="m font-medium hover:text-indigo-500 hover:bg-indigo-500/10 px-2.5 py-0.5 rounded-md transition-colors" title="Bấm để nhập điểm">—</button>}
         </td>
         <td className="py-3.5 pl-2 pr-4 whitespace-nowrap">
          <div className="flex items-center justify-end gap-1.5">
@@ -1230,7 +1105,7 @@ function App(){
    <AlertTriangle size={17} className="shrink-0 mt-0.5"/>
    <div className="space-y-0.5">
     <p className="font-semibold">Còn {cum.fail.length} môn rớt (&lt; {cfg.pass.toFixed(1)}) chưa trả nợ:</p>
-    <p className="opacity-95">{cum.fail.map(c=>{const rt=stats.retakeMap[codeOf(c)];return c.code+' '+c.name+(rt?' (đã xếp học lại: '+rt+')':'');}).join(' · ')}{cum.fail.some(c=>!stats.retakeMap[codeOf(c)])&&<span className="block mt-0.5 text-[11px] opacity-80">Bấm vào thẻ môn bị rớt để xếp học lại ở học kỳ khác.</span>}</p>
+    <p className="opacity-95">{cum.fail.map(c=>{const rt=stats.retakeMap[codeOf(c)];return c.code+' '+c.name+(rt?' (đã xếp học lại: '+rt+')':'');}).join(' · ')}{cum.fail.some(c=>!stats.retakeMap[codeOf(c)])&&<span className="block mt-0.5 text-[11px] opacity-80">Chọn "+ Xếp học lại / cải thiện" ở tab "Đã chọn" trong kho môn học để xếp lại môn ở kỳ khác.</span>}</p>
    </div>
   </div>}
 
@@ -1320,7 +1195,6 @@ function App(){
           {!placedIn&&c.status==='study'&&<span className="px-1.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-400 font-semibold text-[10px]">Đang học</span>}
          </p>
         </div>
-        <button className="m hover:text-indigo-500 p-0.5" aria-label="Sửa" title="Sửa môn" onClick={()=>setModal({type:'cat',c})}><Pencil size={12}/></button>
         <button className="m hover:text-rose-500 p-0.5" aria-label="Xóa" title="Xóa khỏi kho" onClick={()=>ask('Xóa '+c.code+' khỏi kho môn học?'+(placedIn?' Các bản đã xếp trong học kỳ vẫn giữ nguyên.':''),()=>setData(d=>({...d,catalog:d.catalog.filter(x=>x.id!==c.id)})),true)}><Trash2 size={12}/></button>
        </div>
        {placedIn&&<p className="text-[10.5px] pl-4 text-emerald-600 dark:text-emerald-400">Đã xếp: {placedIn.join(', ')}</p>}
@@ -1370,28 +1244,20 @@ function App(){
   </div>}
 
   {/* Modals */}
-  {modal?.type==='grade'&&<Modal title="Điểm và trạng thái môn học" close={close}>
-   <CourseForm init={modal.c} cfg={cfg}
-    retakeSems={sems.filter(s=>s.id!==modal.sid&&!s.courses.some(x=>codeOf(x)===codeOf(modal.c)))}
-    onRetake={sid=>scheduleRetake(modal.c,sid)}
-    save={(c,syncMeta)=>{
-     editCourses(modal.sid,cs=>cs.map(x=>x.id===c.id?c:x));
-     const patch=syncMeta?{name:c.name,tc:c.tc,block:c.block,req:reqOf(c),noGpa:c.noGpa}:{noGpa:c.noGpa};
-     sync(codeOf(c),patch);
-     flash('Đã lưu '+c.code+'.');
-     close();
-    }}/>
+  {modal?.type==='grade'&&<Modal title={'Nhập điểm · '+modal.c.code} close={close} compact>
+   <ScoreForm init={modal.c} save={patch=>{
+    editCourses(modal.sid,cs=>cs.map(x=>x.id===modal.c.id?{...x,...patch}:x));
+    flash(patch.score==null?'Đã xóa điểm '+modal.c.code+'.':'Đã lưu điểm '+modal.c.code+': '+patch.score.toFixed(1)+'.');
+    close();
+   }}/>
   </Modal>}
 
-  {modal?.type==='cat'&&<Modal title={modal.c.id?'Sửa môn trong kho':'Thêm môn vào kho'} close={close}>
+  {modal?.type==='cat'&&<Modal title="Thêm môn vào kho" close={close}>
    <CatForm init={modal.c} codes={allCodes} save={c=>{
-    if(modal.c.id){const {id,...info}=c;sync(codeOf(modal.c),info);flash('Đã cập nhật '+c.code+'.');}
-    else{
-     const added={...c,id:uid()};
-     setData(d=>({...d,catalog:[...d.catalog,added]}));
-     revealInUnplaced([added],'Mới thêm');
-     flash('Đã thêm '+c.code+' vào cột Chưa chọn.');
-    }
+    const added={...c,id:uid()};
+    setData(d=>({...d,catalog:[...d.catalog,added]}));
+    revealInUnplaced([added],'Mới thêm');
+    flash('Đã thêm '+c.code+' vào cột Chưa chọn.');
     close();
    }}/>
   </Modal>}
